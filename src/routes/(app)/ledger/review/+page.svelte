@@ -15,6 +15,7 @@
   import { toast } from "bulma-toast";
   import _ from "lodash";
   import { onMount, tick } from "svelte";
+  import CategorySelect from "$lib/components/CategorySelect.svelte";
 
   const CATEGORY_ROOTS = [
     "Expenses:",
@@ -93,7 +94,8 @@
       learn: false,
       open: false,
       single: true,
-      date: i.date
+      date: i.date,
+      suggestions: i.suggestions
     }));
   }
 
@@ -339,12 +341,6 @@
   onMount(load);
 </script>
 
-<datalist id="review-categories">
-  {#each categories as c}
-    <option value={c} />
-  {/each}
-</datalist>
-
 <section class="section">
   <div class="container is-fluid">
     {#if error}
@@ -456,12 +452,10 @@
               {view === "txn" ? "rows" : "groups"}, {_.sumBy(picked, (r) => r.count)} transactions
             </p>
             <p class="control is-expanded">
-              <input
-                class="input is-small"
-                list="review-categories"
+              <CategorySelect
+                options={categories}
                 placeholder="Category for all (empty: each row's own)"
                 bind:value={bulkCategory}
-                on:keydown={(e) => e.key === "Enter" && applyBulk()}
               />
             </p>
             <label class="control checkbox is-size-7" title="Learn a rule for each ticked payee">
@@ -551,12 +545,11 @@
                   /></td
                 >
                 <td class="full">
-                  <input
-                    class="input is-small"
-                    list="review-categories"
-                    placeholder="Expenses:Food:Dining"
+                  <CategorySelect
+                    options={categories}
+                    suggestions={row.suggestions || []}
+                    placeholder="Pick a category"
                     bind:value={row.category}
-                    on:keydown={(e) => e.key === "Enter" && saveGroup(row)}
                   />
                 </td>
                 <td class="has-text-centered">
@@ -614,11 +607,10 @@
                     </td>
                   {:else}
                     <td colspan="2" class="full">
-                      <input
-                        class="input is-small"
-                        list="review-categories"
+                      <CategorySelect
+                        options={categories}
+                        suggestions={item.suggestions || []}
                         placeholder="Own category (empty: group's)"
-                        title="Save all / Apply saves this row here, the rest with the group category"
                         bind:value={itemCategory[item.id]}
                       />
                     </td>
@@ -653,12 +645,10 @@
           />
         </p>
         <p class="control">
-          <input
-            class="input is-small"
-            list="review-categories"
+          <CategorySelect
+            options={accounts}
             placeholder="Account or category"
             bind:value={find.account}
-            on:keydown={(e) => e.key === "Enter" && search()}
           />
         </p>
         <p class="control"><input class="input is-small" type="date" bind:value={find.from} /></p>
@@ -685,9 +675,8 @@
                 )}
               </p>
               <p class="control is-expanded">
-                <input
-                  class="input is-small"
-                  list="review-categories"
+                <CategorySelect
+                  options={categories}
                   placeholder="New category for ticked rows"
                   bind:value={findCategory}
                 />
@@ -739,9 +728,8 @@
                   >
                   <td class="full has-text-grey">{t.category}</td>
                   <td class="full">
-                    <input
-                      class="input is-small"
-                      list="review-categories"
+                    <CategorySelect
+                      options={categories}
                       placeholder={pick[t.id] && findCategory ? findCategory : ""}
                       bind:value={newCategory[t.id]}
                     />

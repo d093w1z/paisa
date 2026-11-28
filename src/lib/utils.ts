@@ -584,6 +584,7 @@ export interface ReviewGroup {
   reason: string;
   ids: number[];
   accounts: string[];
+  suggestions?: string[];
 }
 
 export interface ReviewStats {
@@ -619,6 +620,7 @@ export interface ReviewItem {
   payee_raw: string | null;
   status: string | null;
   raw: string | null;
+  suggestions?: string[];
 }
 
 export interface WriterTxn {
