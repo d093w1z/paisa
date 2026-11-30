@@ -49,6 +49,23 @@ func Build(db *gorm.DB, enableCompression bool) *gin.Engine {
 		c.FileFromFS("/static"+c.Request.URL.Path, http.FS(web.Static))
 	})
 
+	// Installable app (PWA): these must be served as themselves at the root, not as index.html.
+	router.GET("/service-worker.js", func(c *gin.Context) {
+		c.Header("Cache-Control", "no-cache") // browsers must see a new build's worker
+		c.FileFromFS("/static/service-worker.js", http.FS(web.Static))
+	})
+	router.GET("/manifest.webmanifest", func(c *gin.Context) {
+		data, err := web.Static.ReadFile("static/manifest.webmanifest")
+		if err != nil {
+			c.Status(http.StatusNotFound)
+			return
+		}
+		c.Data(http.StatusOK, "application/manifest+json", data)
+	})
+	router.GET("/icons/*filepath", func(c *gin.Context) {
+		c.FileFromFS("/static"+c.Request.URL.Path, http.FS(web.Static))
+	})
+
 	router.GET("/api/ping", func(c *gin.Context) {
 		c.JSON(200, gin.H{"success": true})
 	})
