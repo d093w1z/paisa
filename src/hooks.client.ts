@@ -114,3 +114,9 @@ window.addEventListener("unhandledrejection", (event) => {
 window.addEventListener("error", (event) => {
   displayError(event.error);
 });
+
+// Installable app (src/service-worker.ts). HTTPS only: that leaves out the desktop app's webview and
+// plain-http LAN addresses, where a worker can't or shouldn't run. A failed registration isn't an error.
+if ("serviceWorker" in navigator && location.protocol === "https:") {
+  navigator.serviceWorker.register("/service-worker.js").catch(() => {});
+}

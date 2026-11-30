@@ -13,6 +13,8 @@ const config = {
   },
 
   kit: {
+    // registered in hooks.client.ts (HTTPS only), not by SvelteKit
+    serviceWorker: { register: false },
     adapter: adapter({
       pages: "web/static",
       assets: "web/static",
