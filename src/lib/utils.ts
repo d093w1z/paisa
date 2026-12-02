@@ -578,6 +578,86 @@ export interface SheetLineResult {
 
 const tokenKey = "token";
 
+// ledger-writer review queue, proxied by /api/writer (internal/server/ledger_writer.go)
+export interface ReviewGroup {
+  payee_raw: string;
+  id: number;
+  count: number;
+  total: string;
+  reason: string;
+  ids: number[];
+  accounts: string[];
+  suggestions?: string[];
+}
+
+export interface SplitResult {
+  split: true;
+  txn_id: number;
+  payee: string;
+  amount: string;
+  shares: Record<string, string>;
+}
+
+export interface ReviewStats {
+  count: number;
+  payees: number;
+  money_out: string;
+  money_in: string;
+  net: string;
+  total_abs: string;
+  average: string;
+  median: string;
+  largest_out: string;
+  largest_in: string;
+  oldest: string | null;
+  newest: string | null;
+  by_reason: Record<string, number>;
+  by_account: Record<string, { count: number; out: string; in: string }>;
+}
+
+export interface ReviewList<T> {
+  stats: ReviewStats;
+  items: T[];
+}
+
+export interface ReviewItem {
+  id: number;
+  txn_id?: number | null;
+  reason: string;
+  date: string | null;
+  amount: string | false;
+  account: string | null;
+  category: string | null;
+  payee: string | null;
+  payee_raw: string | null;
+  status: string | null;
+  raw: string | null;
+  suggestions?: string[];
+}
+
+export interface WriterTxn {
+  id: number;
+  date: string;
+  amount: string;
+  account: string;
+  category: string;
+  payee: string;
+  payee_raw: string | null;
+  raw: string | null;
+  status: string;
+  shares?: Record<string, string>; // an existing split: {account: amount}
+}
+
+export type WriterError = { error: string };
+export type ReviewResult = {
+  resolved: number[];
+  account?: string;
+  rule?: object | null;
+  rules?: object[];
+  recategorized?: number[];
+  voided?: boolean;
+};
+
 type RequestOptions = RequestInit & {
   background?: boolean;
 };
@@ -870,6 +950,43 @@ export function ajax(
   route: "/api/git/disconnect",
   options?: RequestOptions
 ): Promise<{ success: boolean; message?: string }>;
+
+export function ajax(
+  route: "/api/writer/review?group=payee",
+  options?: RequestOptions
+): Promise<ReviewList<ReviewGroup> | WriterError>;
+export function ajax(
+  route: "/api/writer/review",
+  options?: RequestOptions
+): Promise<ReviewList<ReviewItem> | ReviewResult | WriterError>;
+export function ajax(
+  route: "/api/writer/review/:id",
+  options?: RequestOptions,
+  params?: Record<string, string>
+): Promise<ReviewResult | WriterError>;
+export function ajax(
+  route: "/api/writer/review/batch",
+  options?: RequestOptions
+): Promise<ReviewResult | WriterError>;
+export function ajax(
+  route: "/api/writer/txns?q=:q&account=:account&date_from=:from&date_to=:to",
+  options?: RequestOptions,
+  params?: Record<string, string>
+): Promise<WriterTxn[] | WriterError>;
+export function ajax(
+  route: "/api/writer/txns?id=:id",
+  options?: RequestOptions,
+  params?: Record<string, string>
+): Promise<WriterTxn[] | WriterError>;
+export function ajax(
+  route: "/api/writer/txns/:id/split",
+  options?: RequestOptions,
+  params?: Record<string, string>
+): Promise<SplitResult | WriterError>;
+export function ajax(
+  route: "/api/writer/accounts",
+  options?: RequestOptions
+): Promise<string[] | WriterError>;
 
 export async function ajax(
   route: string,
