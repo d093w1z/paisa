@@ -9,6 +9,7 @@
     type ReviewList,
     type ReviewStats,
     type ReviewResult,
+    type SplitResult,
     type WriterError,
     type WriterTxn
   } from "$lib/utils";
@@ -125,7 +126,10 @@
   }
 
   // Queue and Find are tabs, each keeping its own scroll position.
-  let tab = typeof location !== "undefined" && location.hash === "#recategorize" ? "find" : "queue";
+  let tab =
+    typeof location !== "undefined" && /^#(recategorize|split=\d+)$/.test(location.hash)
+      ? "find"
+      : "queue";
   const scrollOf: Record<string, number> = {};
   async function show(t: string) {
     scrollOf[tab] = window.scrollY;
@@ -283,7 +287,7 @@
   }
   $: view, (selected = {}); // ticks don't carry between views
 
-  // Find & re-categorize: any transaction, categorized or not (not hand-split ones).
+  // Find & re-categorize: any transaction, categorized or not (a split keeps its shares; only yours moves).
   let find = { q: "", account: "", from: "", to: "" };
   let found: WriterTxn[] = [];
   let searched = false;
@@ -335,10 +339,176 @@
     await Promise.all([search(), load()]);
   }
 
+  // Split one transaction with people, like Splitwise. "me" is your share (it stays in the category);
+  // each person's share goes to Assets:Receivables:<Name>, which the writer declares when new.
+  // ledger-review#split=<txn id> (the phone notification's link) opens one transaction's split.
+  const SPLIT_BY = { equal: "Equal", exact: "₹", percent: "%", units: "Shares" } as const;
+  type SplitBy = keyof typeof SPLIT_BY;
+  const SPLIT_KEYS = Object.keys(SPLIT_BY) as SplitBy[];
+  const RECV = "Assets:Receivables:";
+  let splitting: WriterTxn | null = null;
+  let splitBy: SplitBy = "equal";
+  let splitShares: { name: string; value: string }[] = [];
+  let newPerson = "";
+  let splitBusy = false;
+  $: people = accounts.filter((a) => a.startsWith(RECV)).map((a) => a.slice(RECV.length));
+  $: splitTotal = splitting ? Math.round(Math.abs(Number(splitting.amount)) * 100) : 0;
+  $: hasMe = splitShares.some((s) => s.name === "me");
+  $: splitSum = _.sumBy(splitShares, (s) => Number(s.value) || 0);
+  $: preview = allocate(splitTotal, splitBy, splitShares);
+  $: exactRest = splitTotal - Math.round(splitSum * 100);
+  $: splitStatus =
+    splitBy === "equal"
+      ? `${splitShares.length} way${splitShares.length === 1 ? "" : "s"}`
+      : splitBy === "percent"
+        ? Math.abs(splitSum - 100) < 1e-9
+          ? "100% ✓"
+          : `${_.round(splitSum, 2)}% of 100%`
+        : splitBy === "units"
+          ? `${_.round(splitSum, 2)} shares`
+          : exactRest < 0
+            ? `${formatCurrency(-exactRest / 100, 2)} too much`
+            : hasMe
+              ? exactRest === 0
+                ? "Adds up ✓"
+                : `${formatCurrency(exactRest / 100, 2)} not given to anyone`
+              : "The rest is yours";
+
+  // The writer's rule, for the preview: paise per share; leftover paise go one at a time from the top.
+  function allocate(total: number, by: SplitBy, shares: typeof splitShares): number[] | null {
+    if (shares.length === 0) return null;
+    if (by === "exact") {
+      const p = shares.map((s) => Math.round((Number(s.value) || 0) * 100));
+      const rest = total - _.sum(p);
+      return p.some((x) => x < 0) || rest < 0 || (rest > 0 && shares.some((s) => s.name === "me"))
+        ? null
+        : p;
+    }
+    const w = shares.map((s) => (by === "equal" ? 1 : Number(s.value) || 0));
+    const sum = _.sum(w);
+    if (sum <= 0 || w.some((x) => x < 0) || (by === "percent" && Math.abs(sum - 100) > 1e-9))
+      return null;
+    const p = w.map((x) => Math.floor((total * x) / sum + 1e-9));
+    for (let i = 0, left = total - _.sum(p); left > 0; i++, left--) p[i] += 1;
+    return p;
+  }
+
+  // Switching method fills in an even split, so the numbers start valid.
+  function setBy(by: SplitBy) {
+    splitBy = by;
+    const n = splitShares.length;
+    if (n === 0) return;
+    const even = allocate(by === "percent" ? 10000 : splitTotal, "equal", splitShares);
+    splitShares = splitShares.map((s, i) => ({
+      ...s,
+      value: by === "units" || by === "equal" ? "1" : String(even[i] / 100)
+    }));
+  }
+
+  function openSplit(t: WriterTxn): void {
+    if (splitting?.id === t.id) {
+      splitting = null;
+      return;
+    }
+    splitting = t;
+    newPerson = "";
+    const have = Object.entries(t.shares || {});
+    if (have.length === 0) {
+      splitBy = "equal";
+      splitShares = [{ name: "me", value: "1" }];
+      return;
+    }
+    const mine = mineOf(t);
+    splitBy = "exact";
+    splitShares = [
+      ...(mine > 0 ? [{ name: "me", value: String(mine) }] : []),
+      ...have.map(([acct, a]) => ({
+        name: acct.startsWith(RECV) ? acct.slice(RECV.length) : acct,
+        value: String(Math.abs(Number(a)))
+      }))
+    ];
+  }
+
+  function addPerson(name: string) {
+    name = name.trim();
+    newPerson = "";
+    if (!name || splitShares.some((s) => s.name.toLowerCase() === name.toLowerCase())) return;
+    splitShares = [...splitShares, { name, value: "1" }];
+    setBy(splitBy);
+  }
+
+  function removeShare(i: number) {
+    splitShares = splitShares.filter((_s, j) => j !== i);
+    setBy(splitBy);
+  }
+
+  // your part of a transaction: its amount less other people's shares
+  function mineOf(t: WriterTxn) {
+    return _.round(
+      Math.abs(Number(t.amount)) -
+        _.sumBy(Object.values(t.shares || {}), (a) => Math.abs(Number(a))),
+      2
+    );
+  }
+
+  function shareLabel(name: string) {
+    return name === "me" ? "You" : name;
+  }
+
+  async function openById(id: string) {
+    const res = await ajax("/api/writer/txns?id=:id", {}, { id });
+    if (failed(res)) return notify(res.error, false);
+    found = res;
+    searched = true;
+    if (!res[0]) return notify(`No transaction ${id}`, false);
+    openSplit(res[0]);
+    await tick();
+    document.querySelector(".split-editor")?.scrollIntoView({ block: "center" });
+  }
+
+  async function saveSplit() {
+    const shares = Object.fromEntries(
+      splitShares.map((s) => [s.name, splitBy === "equal" ? "1" : s.value.trim() || "0"])
+    );
+    splitBusy = true;
+    const res: SplitResult | WriterError = await ajax(
+      "/api/writer/txns/:id/split",
+      { method: "POST", body: JSON.stringify({ by: splitBy, shares }) },
+      { id: String(splitting.id) }
+    );
+    splitBusy = false;
+    if (failed(res)) return notify(`Not split: ${res.error}`, false);
+    notify(
+      `${res.payee} ₹${res.amount}: ` +
+        Object.entries(res.shares)
+          .map(([n, a]) => `${shareLabel(n)} ₹${a}`)
+          .join(", ")
+    );
+    const id = splitting.id;
+    splitting = null;
+    const hash = location.hash.match(/^#split=(\d+)$/);
+    await Promise.all([
+      hash ? openById(String(id)).then(() => (splitting = null)) : search(),
+      load()
+    ]);
+  }
+
   $: pickedTxns = found.filter((t) => pick[t.id]).length;
   $: allTxnsPicked = found.length > 0 && found.every((t) => pick[t.id]);
 
-  onMount(load);
+  // a notification's link, also when the page (or the installed app) is already open
+  async function fromHash() {
+    const m = location.hash.match(/^#split=(\d+)$/);
+    if (!m) return;
+    if (tab !== "find") await show("find");
+    await openById(m[1]);
+  }
+
+  onMount(() => {
+    load().then(fromHash);
+    window.addEventListener("hashchange", fromHash);
+    return () => window.removeEventListener("hashchange", fromHash);
+  });
 </script>
 
 <section class="section">
@@ -714,6 +884,7 @@
                 <th class="has-text-right">Amount</th>
                 <th>Category</th>
                 <th>New category (this row)</th>
+                <th></th>
               </tr>
             </thead>
             <tbody>
@@ -726,7 +897,19 @@
                   <td class="has-text-right is-family-monospace"
                     >{formatCurrency(Number(t.amount), 2)}</td
                   >
-                  <td class="full has-text-grey">{t.category}</td>
+                  <td class="full has-text-grey"
+                    >{mineOf(t) === 0
+                      ? "None of it yours"
+                      : t.category}{#if Object.keys(t.shares || {}).length}<br /><span
+                        class="has-text-link"
+                        >Split: {Object.entries(t.shares)
+                          .map(
+                            ([a, v]) =>
+                              `${a.replace(RECV, "")} ${formatCurrency(Math.abs(Number(v)), 2)}`
+                          )
+                          .join(", ")}</span
+                      >{/if}</td
+                  >
                   <td class="full">
                     <CategorySelect
                       options={categories}
@@ -734,7 +917,110 @@
                       bind:value={newCategory[t.id]}
                     />
                   </td>
+                  <td>
+                    <button
+                      class="button is-small"
+                      class:is-link={splitting?.id === t.id}
+                      on:click={() => openSplit(t)}>Split</button
+                    >
+                  </td>
                 </tr>
+                {#if splitting?.id === t.id}
+                  <tr class="split-row">
+                    <td colspan="8" class="full">
+                      <div class="box py-3 px-3 mb-2 split-editor">
+                        <div class="split-head">
+                          <strong>Split {formatCurrency(splitTotal / 100, 2)}</strong>
+                          <span class="has-text-grey">{t.payee}</span>
+                          <div class="buttons has-addons mb-0 split-by">
+                            {#each SPLIT_KEYS as k}
+                              <button
+                                class="button is-small mb-0"
+                                class:is-link={splitBy === k}
+                                class:is-selected={splitBy === k}
+                                aria-pressed={splitBy === k}
+                                on:click={() => setBy(k)}>{SPLIT_BY[k]}</button
+                              >
+                            {/each}
+                          </div>
+                        </div>
+                        {#each splitShares as s, i (s.name)}
+                          <div class="share-line">
+                            <span class="share-name">{shareLabel(s.name)}</span>
+                            {#if splitBy !== "equal"}
+                              <input
+                                class="input is-small share-input"
+                                inputmode="decimal"
+                                aria-label="{shareLabel(s.name)} ({SPLIT_BY[splitBy]})"
+                                bind:value={s.value}
+                              />
+                            {/if}
+                            <span class="share-amount is-family-monospace"
+                              >{preview ? formatCurrency(preview[i] / 100, 2) : "–"}</span
+                            >
+                            <button
+                              class="delete"
+                              aria-label="Remove {shareLabel(s.name)}"
+                              on:click={() => removeShare(i)}
+                            />
+                          </div>
+                        {/each}
+                        {#if splitBy === "exact" && !hasMe && exactRest > 0}
+                          <div class="share-line has-text-grey">
+                            <span class="share-name">You (the rest)</span>
+                            <span class="share-amount is-family-monospace"
+                              >{formatCurrency(exactRest / 100, 2)}</span
+                            >
+                          </div>
+                        {/if}
+                        <div class="split-add">
+                          {#if !hasMe}
+                            <button
+                              class="button is-small is-rounded"
+                              on:click={() => addPerson("me")}>+ You</button
+                            >
+                          {/if}
+                          {#each people.filter((p) => !splitShares.some((s) => s.name.toLowerCase() === p.toLowerCase())) as p}
+                            <button class="button is-small is-rounded" on:click={() => addPerson(p)}
+                              >+ {p}</button
+                            >
+                          {/each}
+                          <input
+                            class="input is-small new-person"
+                            placeholder="New person"
+                            autocapitalize="words"
+                            bind:value={newPerson}
+                            on:keydown={(e) => e.key === "Enter" && addPerson(newPerson)}
+                          />
+                          {#if newPerson.trim()}
+                            <button class="button is-small" on:click={() => addPerson(newPerson)}
+                              >Add</button
+                            >
+                          {/if}
+                        </div>
+                        <div class="split-foot">
+                          <span class:has-text-danger={!preview} class:has-text-grey={!!preview}
+                            >{splitStatus}</span
+                          >
+                          <button class="button is-small" on:click={() => (splitting = null)}
+                            >Cancel</button
+                          >
+                          <button
+                            class="button is-small is-link"
+                            class:is-loading={splitBusy}
+                            disabled={!preview || splitBusy}
+                            on:click={saveSplit}>Save split</button
+                          >
+                        </div>
+                        <p class="help">
+                          Your share stays in the category; each person's goes to their account
+                          under Assets:Receivables (positive: they owe you). Only "You" undoes a
+                          split.
+                        </p>
+                      </div>
+                    </td>
+                  </tr>
+                {/if}
               {/each}
             </tbody>
           </table>
@@ -751,6 +1037,56 @@
     top: 0;
     z-index: 5;
     background: var(--background);
+  }
+  .split-editor {
+    max-width: 44rem;
+  }
+  .split-head,
+  .split-add,
+  .split-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .split-head {
+    margin-bottom: 0.5rem;
+  }
+  .split-by {
+    margin-left: auto;
+  }
+  .split-add {
+    margin-top: 0.75rem;
+  }
+  .split-add .new-person {
+    width: 9rem;
+  }
+  .split-foot {
+    margin-top: 0.75rem;
+    justify-content: flex-end;
+  }
+  .split-foot > span {
+    margin-right: auto;
+  }
+  .share-line {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.35rem 0;
+    border-bottom: 1px solid var(--border-color, rgba(128, 128, 128, 0.2));
+  }
+  .share-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .share-input {
+    width: 6.5rem;
+    text-align: right;
+  }
+  .share-amount {
+    width: 7rem;
+    text-align: right;
   }
   /* Phones: each table row becomes a stacked card instead of overflowing sideways. */
   @media screen and (max-width: 768px) {
