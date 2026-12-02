@@ -46,6 +46,7 @@
   let error = "";
   let saving: Record<string, boolean> = {};
   let filter = "";
+  let statsOpen = false; // phones show out / in / net until asked for more
 
   function failed<T>(res: T | WriterError): res is WriterError {
     return !!res && typeof res === "object" && "error" in res;
@@ -544,7 +545,7 @@
             </p>
           </div>
         </div>
-        <div class="level-right">
+        <div class="level-right review-controls">
           <div class="level-item">
             <div class="select is-small">
               <select bind:value={view} title="Show">
@@ -572,7 +573,12 @@
             </div>
           </div>
           <div class="level-item">
-            <input class="input is-small" placeholder="Filter payee" bind:value={filter} />
+            <input
+              class="input is-small"
+              type="search"
+              placeholder="Filter payee"
+              bind:value={filter}
+            />
           </div>
           <div class="level-item">
             <button class="button is-small" on:click={load}>
@@ -583,20 +589,28 @@
       </div>
 
       {#if stats && stats.count}
-        <div class="box py-3 px-3 mb-3">
+        <div class="box py-3 px-3 mb-3 stats" class:open={statsOpen}>
           <div class="columns is-mobile is-multiline is-variable is-2 mb-0">
-            {#each [["Uncategorized out", stats.money_out], ["Uncategorized in", stats.money_in], ["Net", stats.net], ["Average", stats.average], ["Median", stats.median], ["Largest out", stats.largest_out], ["Largest in", stats.largest_in]] as [label, value]}
-              <div class="column is-half-mobile is-one-quarter-tablet is-narrow-desktop">
+            {#each [["Money out", stats.money_out], ["Money in", stats.money_in], ["Net", stats.net], ["Average", stats.average], ["Median", stats.median], ["Largest out", stats.largest_out], ["Largest in", stats.largest_in]] as [label, value], i}
+              <div
+                class="column is-one-quarter-tablet is-narrow-desktop {i < 3
+                  ? 'is-one-third-mobile'
+                  : 'is-half-mobile extra'}"
+              >
                 <p class="heading mb-0">{label}</p>
                 <p class="has-text-weight-semibold">{formatCurrency(Number(value), 2)}</p>
               </div>
             {/each}
-            <div class="column is-half-mobile is-one-quarter-tablet is-narrow-desktop">
+            <div class="column is-half-mobile is-one-quarter-tablet is-narrow-desktop extra">
               <p class="heading mb-0">Dates</p>
               <p class="has-text-weight-semibold">{stats.oldest} – {stats.newest}</p>
             </div>
           </div>
-          <details>
+          <button
+            class="button is-small is-text is-hidden-tablet px-0 more-stats"
+            on:click={() => (statsOpen = !statsOpen)}>{statsOpen ? "Fewer" : "More"} stats</button
+          >
+          <details class="extra">
             <summary class="is-size-7">By account ({Object.keys(stats.by_account).length})</summary>
             <table class="table is-narrow is-fullwidth is-size-7 mt-2">
               <tbody>
@@ -616,7 +630,7 @@
 
       {#if picked.length}
         <div class="box py-2 px-3 mb-3">
-          <div class="field is-grouped is-grouped-multiline is-align-items-center">
+          <div class="field is-grouped is-grouped-multiline is-align-items-center bulk-bar">
             <p class="control">
               <strong>{picked.length}</strong>
               {view === "txn" ? "rows" : "groups"}, {_.sumBy(picked, (r) => r.count)} transactions
@@ -701,7 +715,9 @@
                 >
               </td>
               <td class="has-text-right"
-                >{row.count}<span class="is-hidden-tablet has-text-grey"> txns</span></td
+                >{row.count}<span class="is-hidden-tablet has-text-grey"
+                  >&nbsp;{row.count === 1 ? "txn" : "txns"}</span
+                ></td
               >
               <td class="has-text-right is-family-monospace"
                 >{formatCurrency(Number(row.total), 2)}</td
@@ -714,7 +730,7 @@
                     bind:value={row.name}
                   /></td
                 >
-                <td class="full">
+                <td class="full pick">
                   <CategorySelect
                     options={categories}
                     suggestions={row.suggestions || []}
@@ -735,6 +751,9 @@
                     on:click={() => saveGroup(row)}
                     >Save {row.count > 1 ? `all ${row.count}` : ""}</button
                   >
+                  {#if row.count === 1 && itemsOf(row)[0]?.txn_id}
+                    <a class="button is-small" href="#split={itemsOf(row)[0].txn_id}">Split</a>
+                  {/if}
                 </td>
               {:else}
                 <td colspan="4" class="is-size-7 full">Expand to retry or dismiss</td>
@@ -805,24 +824,29 @@
         Change the category of any transaction, including ones already categorized. Search by payee,
         then tick rows and give one category, or type a category on individual rows.
       </p>
-      <div class="field is-grouped is-grouped-multiline">
+      <div class="field is-grouped is-grouped-multiline find-bar">
         <p class="control is-expanded">
           <input
             class="input is-small"
+            type="search"
             placeholder="Payee or statement text (e.g. sanika, amazon)"
             bind:value={find.q}
             on:keydown={(e) => e.key === "Enter" && search()}
           />
         </p>
-        <p class="control">
+        <p class="control account-filter">
           <CategorySelect
             options={accounts}
             placeholder="Account or category"
             bind:value={find.account}
           />
         </p>
-        <p class="control"><input class="input is-small" type="date" bind:value={find.from} /></p>
-        <p class="control"><input class="input is-small" type="date" bind:value={find.to} /></p>
+        <p class="control">
+          <input class="input is-small" type="date" title="From" bind:value={find.from} />
+        </p>
+        <p class="control">
+          <input class="input is-small" type="date" title="To" bind:value={find.to} />
+        </p>
         <p class="control">
           <button class="button is-small is-link" on:click={search}>Search</button>
         </p>
@@ -833,7 +857,7 @@
           <div class="notification is-light">No transactions match.</div>
         {:else}
           <div class="box py-2 px-3 mb-3">
-            <div class="field is-grouped is-grouped-multiline is-align-items-center">
+            <div class="field is-grouped is-grouped-multiline is-align-items-center bulk-bar">
               <p class="control">
                 <strong>{pickedTxns}</strong> of {found.length} ticked, total
                 {formatCurrency(
@@ -910,10 +934,10 @@
                           .join(", ")}</span
                       >{/if}</td
                   >
-                  <td class="full">
+                  <td class="fill">
                     <CategorySelect
                       options={categories}
-                      placeholder={pick[t.id] && findCategory ? findCategory : ""}
+                      placeholder={pick[t.id] && findCategory ? findCategory : "New category"}
                       bind:value={newCategory[t.id]}
                     />
                   </td>
@@ -1088,6 +1112,10 @@
     width: 7rem;
     text-align: right;
   }
+  .account-filter,
+  .pick {
+    min-width: 14rem;
+  }
   /* Phones: each table row becomes a stacked card instead of overflowing sideways. */
   @media screen and (max-width: 768px) {
     .stack thead {
@@ -1113,6 +1141,60 @@
     }
     .stack td.full {
       flex: 1 1 100%;
+    }
+    .stack td.fill {
+      flex: 1 1 0;
+      min-width: 0;
+    }
+    /* controls in rows, left-aligned, instead of one centred line each */
+    .review-controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-top: 0.75rem;
+    }
+    .review-controls .level-item {
+      margin: 0 !important;
+      flex: 0 1 auto;
+    }
+    .review-controls .level-item:has(input) {
+      flex: 1 1 100%;
+    }
+    .review-controls .level-item:has(input) input {
+      width: 100%;
+    }
+    .review-controls {
+      justify-content: flex-start;
+    }
+    .find-bar {
+      margin-bottom: 0.75rem !important;
+    }
+    .find-bar,
+    .bulk-bar {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.5rem;
+      align-items: center;
+    }
+    .find-bar > .control,
+    .bulk-bar > .control {
+      margin: 0 !important;
+      min-width: 0;
+    }
+    .find-bar > .control:nth-child(-n + 2),
+    .find-bar > .control:last-child,
+    .bulk-bar > .control.is-expanded {
+      grid-column: 1 / -1;
+    }
+    .find-bar > .control:last-child .button {
+      width: 100%;
+    }
+    .account-filter,
+    .pick {
+      min-width: 0;
+    }
+    .stats:not(.open) .extra {
+      display: none;
     }
   }
 </style>
