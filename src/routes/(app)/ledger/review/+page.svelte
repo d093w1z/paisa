@@ -17,6 +17,8 @@
   import _ from "lodash";
   import { onMount, tick } from "svelte";
   import CategorySelect from "$lib/components/CategorySelect.svelte";
+  import SplitShares, { type Share, type SplitBy } from "$lib/components/SplitShares.svelte";
+  import dayjs from "dayjs";
 
   const CATEGORY_ROOTS = [
     "Expenses:",
@@ -343,76 +345,19 @@
   // Split one transaction with people, like Splitwise. "me" is your share (it stays in the category);
   // each person's share goes to Assets:Receivables:<Name>, which the writer declares when new.
   // ledger-review#split=<txn id> (the phone notification's link) opens one transaction's split.
-  const SPLIT_BY = { equal: "Equal", exact: "₹", percent: "%", units: "Shares" } as const;
-  type SplitBy = keyof typeof SPLIT_BY;
-  const SPLIT_KEYS = Object.keys(SPLIT_BY) as SplitBy[];
   const RECV = "Assets:Receivables:";
   let splitting: WriterTxn | null = null;
   let splitBy: SplitBy = "equal";
-  let splitShares: { name: string; value: string }[] = [];
-  let newPerson = "";
+  let splitShares: Share[] = [];
   let splitBusy = false;
   $: people = accounts.filter((a) => a.startsWith(RECV)).map((a) => a.slice(RECV.length));
   $: splitTotal = splitting ? Math.round(Math.abs(Number(splitting.amount)) * 100) : 0;
-  $: hasMe = splitShares.some((s) => s.name === "me");
-  $: splitSum = _.sumBy(splitShares, (s) => Number(s.value) || 0);
-  $: preview = allocate(splitTotal, splitBy, splitShares);
-  $: exactRest = splitTotal - Math.round(splitSum * 100);
-  $: splitStatus =
-    splitBy === "equal"
-      ? `${splitShares.length} way${splitShares.length === 1 ? "" : "s"}`
-      : splitBy === "percent"
-        ? Math.abs(splitSum - 100) < 1e-9
-          ? "100% ✓"
-          : `${_.round(splitSum, 2)}% of 100%`
-        : splitBy === "units"
-          ? `${_.round(splitSum, 2)} shares`
-          : exactRest < 0
-            ? `${formatCurrency(-exactRest / 100, 2)} too much`
-            : hasMe
-              ? exactRest === 0
-                ? "Adds up ✓"
-                : `${formatCurrency(exactRest / 100, 2)} not given to anyone`
-              : "The rest is yours";
-
-  // The writer's rule, for the preview: paise per share; leftover paise go one at a time from the top.
-  function allocate(total: number, by: SplitBy, shares: typeof splitShares): number[] | null {
-    if (shares.length === 0) return null;
-    if (by === "exact") {
-      const p = shares.map((s) => Math.round((Number(s.value) || 0) * 100));
-      const rest = total - _.sum(p);
-      return p.some((x) => x < 0) || rest < 0 || (rest > 0 && shares.some((s) => s.name === "me"))
-        ? null
-        : p;
-    }
-    const w = shares.map((s) => (by === "equal" ? 1 : Number(s.value) || 0));
-    const sum = _.sum(w);
-    if (sum <= 0 || w.some((x) => x < 0) || (by === "percent" && Math.abs(sum - 100) > 1e-9))
-      return null;
-    const p = w.map((x) => Math.floor((total * x) / sum + 1e-9));
-    for (let i = 0, left = total - _.sum(p); left > 0; i++, left--) p[i] += 1;
-    return p;
-  }
-
-  // Switching method fills in an even split, so the numbers start valid.
-  function setBy(by: SplitBy) {
-    splitBy = by;
-    const n = splitShares.length;
-    if (n === 0) return;
-    const even = allocate(by === "percent" ? 10000 : splitTotal, "equal", splitShares);
-    splitShares = splitShares.map((s, i) => ({
-      ...s,
-      value: by === "units" || by === "equal" ? "1" : String(even[i] / 100)
-    }));
-  }
-
   function openSplit(t: WriterTxn): void {
     if (splitting?.id === t.id) {
       splitting = null;
       return;
     }
     splitting = t;
-    newPerson = "";
     const have = Object.entries(t.shares || {});
     if (have.length === 0) {
       splitBy = "equal";
@@ -428,19 +373,6 @@
         value: String(Math.abs(Number(a)))
       }))
     ];
-  }
-
-  function addPerson(name: string) {
-    name = name.trim();
-    newPerson = "";
-    if (!name || splitShares.some((s) => s.name.toLowerCase() === name.toLowerCase())) return;
-    splitShares = [...splitShares, { name, value: "1" }];
-    setBy(splitBy);
-  }
-
-  function removeShare(i: number) {
-    splitShares = splitShares.filter((_s, j) => j !== i);
-    setBy(splitBy);
   }
 
   // your part of a transaction: its amount less other people's shares
@@ -492,6 +424,51 @@
       hash ? openById(String(id)).then(() => (splitting = null)) : search(),
       load()
     ]);
+  }
+
+  // Someone else paid the whole bill: the writer books only your share, as an expense you owe them.
+  type Paid = { date: string; payee: string; amount: string; payer: string; account: string };
+  let paid: Paid | null = null;
+  let paidBy: SplitBy = "equal";
+  let paidShares: Share[] = [];
+  let paidBusy = false;
+  let paidEditor: SplitShares;
+  $: paidTotal = paid ? Math.round((Number(paid.amount) || 0) * 100) : 0;
+  $: expenseAccounts = accounts.filter((a) => a.startsWith("Expenses:"));
+
+  function togglePaid() {
+    paid = paid ? null : { date: dayjs().format("YYYY-MM-DD"), payee: "", amount: "", payer: "", account: "" };
+    paidBy = "equal";
+    paidShares = [{ name: "me", value: "1" }];
+  }
+
+  function setPayer(name: string) {
+    paid.payer = name.trim();
+    if (paid.payer) paidEditor.addPerson(paid.payer); // they usually had a share too; remove it if not
+  }
+
+  async function savePaid() {
+    const shares = Object.fromEntries(
+      paidShares.map((s) => [s.name, paidBy === "equal" ? "1" : s.value.trim() || "0"])
+    );
+    paidBusy = true;
+    const res = await ajax("/api/writer/txns/paid-by", {
+      method: "POST",
+      body: JSON.stringify({
+        date: paid.date,
+        payee: paid.payee.trim(),
+        amount: paid.amount.trim(),
+        payer: paid.payer,
+        account: paid.account,
+        by: paidBy,
+        shares
+      })
+    });
+    paidBusy = false;
+    if (failed(res)) return notify(`Not saved: ${res.error}`, false);
+    notify(`${res.payee}: your share ₹${res.mine}, owed to ${res.payer}`);
+    paid = null;
+    await load();
   }
 
   $: pickedTxns = found.filter((t) => pick[t.id]).length;
@@ -824,6 +801,80 @@
         Change the category of any transaction, including ones already categorized. Search by payee,
         then tick rows and give one category, or type a category on individual rows.
       </p>
+      <div class="mb-3">
+        <button class="button is-small" class:is-link={paid} on:click={togglePaid}
+          >Someone else paid…</button
+        >
+      </div>
+      {#if paid}
+        <div class="box py-3 px-3 mb-4 split-editor">
+          <div class="field is-grouped is-grouped-multiline paid-bar">
+            <p class="control is-expanded">
+              <input
+                class="input is-small"
+                placeholder="What (e.g. Dinner at Highspirits)"
+                bind:value={paid.payee}
+              />
+            </p>
+            <p class="control">
+              <input
+                class="input is-small paid-amount"
+                inputmode="decimal"
+                placeholder="Whole bill ₹"
+                bind:value={paid.amount}
+              />
+            </p>
+            <p class="control">
+              <input class="input is-small" type="date" title="Date" bind:value={paid.date} />
+            </p>
+            <p class="control account-filter">
+              <CategorySelect
+                options={expenseAccounts}
+                placeholder="Your category"
+                bind:value={paid.account}
+              />
+            </p>
+          </div>
+          <div class="paid-payer mb-3">
+            <span>Paid by</span>
+            {#each people as p}
+              <button
+                class="button is-small is-rounded"
+                class:is-link={paid.payer === p}
+                on:click={() => setPayer(p)}>{p}</button
+              >
+            {/each}
+            <input
+              class="input is-small new-payer"
+              placeholder="Someone new"
+              autocapitalize="words"
+              value={people.includes(paid.payer) ? "" : paid.payer}
+              on:change={(e) => setPayer(e.currentTarget.value)}
+            />
+          </div>
+          <SplitShares
+            bind:this={paidEditor}
+            total={paidTotal}
+            {people}
+            bind:by={paidBy}
+            bind:shares={paidShares}
+            let:ok
+          >
+            <strong slot="head">Shared {formatCurrency(paidTotal / 100, 2)}</strong>
+            <button class="button is-small" on:click={togglePaid}>Cancel</button>
+            <button
+              class="button is-small is-link"
+              class:is-loading={paidBusy}
+              disabled={!ok || paidBusy || !paid.payee.trim() || !paid.payer || !paid.account}
+              on:click={savePaid}>Save</button
+            >
+          </SplitShares>
+          <p class="help">
+            Only your share is recorded: an expense in your category that you owe {paid.payer ||
+              "them"} (their Assets:Receivables account goes negative). Paying them back settles it.
+          </p>
+        </div>
+      {/if}
       <div class="field is-grouped is-grouped-multiline find-bar">
         <p class="control is-expanded">
           <input
@@ -953,89 +1004,27 @@
                   <tr class="split-row">
                     <td colspan="8" class="full">
                       <div class="box py-3 px-3 mb-2 split-editor">
-                        <div class="split-head">
-                          <strong>Split {formatCurrency(splitTotal / 100, 2)}</strong>
-                          <span class="has-text-grey">{t.payee}</span>
-                          <div class="buttons has-addons mb-0 split-by">
-                            {#each SPLIT_KEYS as k}
-                              <button
-                                class="button is-small mb-0"
-                                class:is-link={splitBy === k}
-                                class:is-selected={splitBy === k}
-                                aria-pressed={splitBy === k}
-                                on:click={() => setBy(k)}>{SPLIT_BY[k]}</button
-                              >
-                            {/each}
-                          </div>
-                        </div>
-                        {#each splitShares as s, i (s.name)}
-                          <div class="share-line">
-                            <span class="share-name">{shareLabel(s.name)}</span>
-                            {#if splitBy !== "equal"}
-                              <input
-                                class="input is-small share-input"
-                                inputmode="decimal"
-                                aria-label="{shareLabel(s.name)} ({SPLIT_BY[splitBy]})"
-                                bind:value={s.value}
-                              />
-                            {/if}
-                            <span class="share-amount is-family-monospace"
-                              >{preview ? formatCurrency(preview[i] / 100, 2) : "–"}</span
-                            >
-                            <button
-                              class="delete"
-                              aria-label="Remove {shareLabel(s.name)}"
-                              on:click={() => removeShare(i)}
-                            />
-                          </div>
-                        {/each}
-                        {#if splitBy === "exact" && !hasMe && exactRest > 0}
-                          <div class="share-line has-text-grey">
-                            <span class="share-name">You (the rest)</span>
-                            <span class="share-amount is-family-monospace"
-                              >{formatCurrency(exactRest / 100, 2)}</span
-                            >
-                          </div>
-                        {/if}
-                        <div class="split-add">
-                          {#if !hasMe}
-                            <button
-                              class="button is-small is-rounded"
-                              on:click={() => addPerson("me")}>+ You</button
-                            >
-                          {/if}
-                          {#each people.filter((p) => !splitShares.some((s) => s.name.toLowerCase() === p.toLowerCase())) as p}
-                            <button class="button is-small is-rounded" on:click={() => addPerson(p)}
-                              >+ {p}</button
-                            >
-                          {/each}
-                          <input
-                            class="input is-small new-person"
-                            placeholder="New person"
-                            autocapitalize="words"
-                            bind:value={newPerson}
-                            on:keydown={(e) => e.key === "Enter" && addPerson(newPerson)}
-                          />
-                          {#if newPerson.trim()}
-                            <button class="button is-small" on:click={() => addPerson(newPerson)}
-                              >Add</button
-                            >
-                          {/if}
-                        </div>
-                        <div class="split-foot">
-                          <span class:has-text-danger={!preview} class:has-text-grey={!!preview}
-                            >{splitStatus}</span
-                          >
+                        <SplitShares
+                          total={splitTotal}
+                          {people}
+                          bind:by={splitBy}
+                          bind:shares={splitShares}
+                          let:ok
+                        >
+                          <svelte:fragment slot="head">
+                            <strong>Split {formatCurrency(splitTotal / 100, 2)}</strong>
+                            <span class="has-text-grey">{t.payee}</span>
+                          </svelte:fragment>
                           <button class="button is-small" on:click={() => (splitting = null)}
                             >Cancel</button
                           >
                           <button
                             class="button is-small is-link"
                             class:is-loading={splitBusy}
-                            disabled={!preview || splitBusy}
+                            disabled={!ok || splitBusy}
                             on:click={saveSplit}>Save split</button
                           >
-                        </div>
+                        </SplitShares>
                         <p class="help">
                           Your share stays in the category; each person's goes to their account
                           under Assets:Receivables (positive: they owe you). Only "You" undoes a
@@ -1065,52 +1054,17 @@
   .split-editor {
     max-width: 44rem;
   }
-  .split-head,
-  .split-add,
-  .split-foot {
+  .paid-payer {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem;
   }
-  .split-head {
-    margin-bottom: 0.5rem;
-  }
-  .split-by {
-    margin-left: auto;
-  }
-  .split-add {
-    margin-top: 0.75rem;
-  }
-  .split-add .new-person {
+  .paid-payer .new-payer {
     width: 9rem;
   }
-  .split-foot {
-    margin-top: 0.75rem;
-    justify-content: flex-end;
-  }
-  .split-foot > span {
-    margin-right: auto;
-  }
-  .share-line {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0.35rem 0;
-    border-bottom: 1px solid var(--border-color, rgba(128, 128, 128, 0.2));
-  }
-  .share-name {
-    flex: 1 1 auto;
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  .share-input {
-    width: 6.5rem;
-    text-align: right;
-  }
-  .share-amount {
-    width: 7rem;
-    text-align: right;
+  .paid-amount {
+    width: 8rem;
   }
   .account-filter,
   .pick {

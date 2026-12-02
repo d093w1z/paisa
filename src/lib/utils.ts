@@ -590,6 +590,14 @@ export interface ReviewGroup {
   suggestions?: string[];
 }
 
+export interface PaidByResult {
+  txn_id: number;
+  payee: string;
+  payer: string;
+  mine: string;
+  shares: Record<string, string>;
+}
+
 export interface SplitResult {
   split: true;
   txn_id: number;
@@ -983,6 +991,10 @@ export function ajax(
   options?: RequestOptions,
   params?: Record<string, string>
 ): Promise<SplitResult | WriterError>;
+export function ajax(
+  route: "/api/writer/txns/paid-by",
+  options?: RequestOptions
+): Promise<PaidByResult | WriterError>;
 export function ajax(
   route: "/api/writer/accounts",
   options?: RequestOptions
