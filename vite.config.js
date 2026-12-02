@@ -18,7 +18,7 @@ const config = {
     proxy: {
       "/api": {
         // PAISA_API=https://paisa.example.com npm run dev: try the UI against a running Paisa
-        target: process.env.PAISA_API || "http://localhost:7500",
+        target: process.env.PAISA_API || "http://127.0.0.1:7500",
         changeOrigin: true
       }
     },
