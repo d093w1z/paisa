@@ -619,6 +619,7 @@ export interface ReviewList<T> {
 
 export interface ReviewItem {
   id: number;
+  txn_id?: number | null;
   reason: string;
   date: string | null;
   amount: string | false;
