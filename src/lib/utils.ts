@@ -587,6 +587,14 @@ export interface ReviewGroup {
   suggestions?: string[];
 }
 
+export interface SplitResult {
+  split: true;
+  txn_id: number;
+  payee: string;
+  amount: string;
+  shares: Record<string, string>;
+}
+
 export interface ReviewStats {
   count: number;
   payees: number;
@@ -633,6 +641,7 @@ export interface WriterTxn {
   payee_raw: string | null;
   raw: string | null;
   status: string;
+  shares?: Record<string, string>; // an existing split: {account: amount}
 }
 
 export type WriterError = { error: string };
@@ -960,6 +969,16 @@ export function ajax(
   options?: RequestOptions,
   params?: Record<string, string>
 ): Promise<WriterTxn[] | WriterError>;
+export function ajax(
+  route: "/api/writer/txns?id=:id",
+  options?: RequestOptions,
+  params?: Record<string, string>
+): Promise<WriterTxn[] | WriterError>;
+export function ajax(
+  route: "/api/writer/txns/:id/split",
+  options?: RequestOptions,
+  params?: Record<string, string>
+): Promise<SplitResult | WriterError>;
 export function ajax(
   route: "/api/writer/accounts",
   options?: RequestOptions
