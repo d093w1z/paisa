@@ -992,6 +992,11 @@ export function ajax(
   params?: Record<string, string>
 ): Promise<SplitResult | WriterError>;
 export function ajax(
+  route: "/api/writer/txns/:id/void",
+  options?: RequestOptions,
+  params?: Record<string, string>
+): Promise<{ voided: true; txn_id: number; resolved: number[] } | WriterError>;
+export function ajax(
   route: "/api/writer/txns/paid-by",
   options?: RequestOptions
 ): Promise<PaidByResult | WriterError>;

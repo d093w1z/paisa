@@ -437,7 +437,9 @@
   $: expenseAccounts = accounts.filter((a) => a.startsWith("Expenses:"));
 
   function togglePaid() {
-    paid = paid ? null : { date: dayjs().format("YYYY-MM-DD"), payee: "", amount: "", payer: "", account: "" };
+    paid = paid
+      ? null
+      : { date: dayjs().format("YYYY-MM-DD"), payee: "", amount: "", payer: "", account: "" };
     paidBy = "equal";
     paidShares = [{ name: "me", value: "1" }];
   }
@@ -469,6 +471,17 @@
     notify(`${res.payee}: your share ₹${res.mine}, owed to ${res.payer}`);
     paid = null;
     await load();
+  }
+
+  // Drop a pending alert entry (a cancelled ride, a failed payment, a test SMS). Statement
+  // (cleared) entries belong to their statement. Use this instead of deleting it in the editor.
+  async function voidTxn(id: number, label: string) {
+    if (!confirm(`Remove ${label} from the ledger?`)) return;
+    const res = await ajax("/api/writer/txns/:id/void", { method: "POST" }, { id: String(id) });
+    if (failed(res)) return notify(`Not removed: ${res.error}`, false);
+    notify(`Removed ${label}`);
+    if (splitting?.id === id) splitting = null;
+    await Promise.all([load(), searched ? search() : null]);
   }
 
   $: pickedTxns = found.filter((t) => pick[t.id]).length;
@@ -730,6 +743,19 @@
                   >
                   {#if row.count === 1 && itemsOf(row)[0]?.txn_id}
                     <a class="button is-small" href="#split={itemsOf(row)[0].txn_id}">Split</a>
+                    {#if itemsOf(row)[0].status === "pending"}
+                      <button
+                        class="button is-small is-danger is-light"
+                        on:click={() =>
+                          voidTxn(
+                            itemsOf(row)[0].txn_id,
+                            `${row.name} ₹${formatCurrency(
+                              Math.abs(Number(itemsOf(row)[0].amount)),
+                              2
+                            )}`
+                          )}>Void</button
+                      >
+                    {/if}
                   {/if}
                 </td>
               {:else}
@@ -980,7 +1006,7 @@
                         >Split: {Object.entries(t.shares)
                           .map(
                             ([a, v]) =>
-                              `${a.replace(RECV, "")} ${formatCurrency(Math.abs(Number(v)), 2)}`
+                              `${a.replace(RECV, "")} ₹${formatCurrency(Math.abs(Number(v)), 2)}`
                           )
                           .join(", ")}</span
                       >{/if}</td
@@ -998,6 +1024,16 @@
                       class:is-link={splitting?.id === t.id}
                       on:click={() => openSplit(t)}>Split</button
                     >
+                    {#if t.status === "pending"}
+                      <button
+                        class="button is-small is-danger is-light"
+                        on:click={() =>
+                          voidTxn(
+                            t.id,
+                            `${t.payee} ₹${formatCurrency(Math.abs(Number(t.amount)), 2)}`
+                          )}>Void</button
+                      >
+                    {/if}
                   </td>
                 </tr>
                 {#if splitting?.id === t.id}
