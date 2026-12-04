@@ -254,7 +254,7 @@
   async function unknownAccount(item: ReviewItem, action: "retry" | "void") {
     const res = await post("/api/writer/review/:id", { [action]: true }, item.id);
     if (failed(res)) return notify(res.error, false);
-    notify(action === "retry" ? "Imported" : "Dismissed");
+    notify(action === "retry" ? `Imported (${res.retried?.status ?? "done"})` : "Dismissed");
     await load();
   }
 
@@ -789,9 +789,13 @@
                     </td>
                   {:else if item.reason === "parse_failed"}
                     <td colspan="3" class="full"
-                      >Message not understood. Dismiss it if it isn't a transaction.</td
+                      >Message not understood. Retry once the writer has a template for it; dismiss
+                      it if it isn't a transaction.</td
                     >
                     <td>
+                      <button class="button is-small" on:click={() => unknownAccount(item, "retry")}
+                        >Retry</button
+                      >
                       <button
                         class="button is-small is-danger is-light"
                         on:click={() => unknownAccount(item, "void")}>Dismiss</button

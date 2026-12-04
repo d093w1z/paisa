@@ -664,6 +664,7 @@ export type ReviewResult = {
   rules?: object[];
   recategorized?: number[];
   voided?: boolean;
+  retried?: { status: string; txn_id?: number | null };
 };
 
 type RequestOptions = RequestInit & {
