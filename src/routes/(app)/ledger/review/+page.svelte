@@ -1019,6 +1019,7 @@
                     <CategorySelect
                       options={categories}
                       placeholder={pick[t.id] && findCategory ? findCategory : "New category"}
+                      near={t.category}
                       bind:value={newCategory[t.id]}
                     />
                   </td>
