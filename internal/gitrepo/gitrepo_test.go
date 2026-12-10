@@ -285,3 +285,36 @@ func TestDetect_FoundAtAncestor(t *testing.T) {
 	assert.False(t, detection.IsAtJournalDir)
 	assert.Equal(t, parent, detection.Root)
 }
+
+// A ledger repo made by `git init` is on master while the remote branch is main: the push must still send
+// the commits, and an empty remote must count as reachable (everything ahead), not "couldn't reach remote".
+func TestPush_LocalBranchNameDiffersFromRemote(t *testing.T) {
+	dir, bare := t.TempDir(), t.TempDir()
+	repo, err := Init(dir)
+	assert.NoError(t, err)
+	_, err = git.PlainInit(bare, true)
+	assert.NoError(t, err)
+	assert.NoError(t, repo.SetRemote("origin", bare))
+
+	writeFile(t, filepath.Join(dir, "main.ledger"), "2023/01/01 Test\n")
+	hash, _, err := repo.StageAndCommitAll(dir, "first", testAuthor())
+	assert.NoError(t, err)
+	head, err := repo.repo.Head()
+	assert.NoError(t, err)
+	assert.Equal(t, "master", head.Name().Short(), "go-git's default; the case this test is about")
+
+	ahead, behind, err := repo.computeAheadBehind("origin", "main", nil)
+	assert.NoError(t, err)
+	assert.Equal(t, [2]int{1, 0}, [2]int{ahead, behind})
+
+	assert.NoError(t, repo.push("origin", "main", nil))
+	remote, err := git.PlainOpen(bare)
+	assert.NoError(t, err)
+	ref, err := remote.Reference(plumbing.NewBranchReferenceName("main"), true)
+	assert.NoError(t, err)
+	assert.Equal(t, hash, ref.Hash().String())
+
+	ahead, behind, err = repo.computeAheadBehind("origin", "main", nil)
+	assert.NoError(t, err)
+	assert.Equal(t, [2]int{0, 0}, [2]int{ahead, behind})
+}
