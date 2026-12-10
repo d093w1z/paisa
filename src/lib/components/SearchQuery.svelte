@@ -4,6 +4,7 @@
 
   let editorDom: HTMLElement;
   export let autocomplete: Record<string, string[]>;
+  export let initial = ""; // e.g. from the page URL: ?q=status = pending
   let editor: EditorView;
 
   $: if (autocomplete && editorDom) {
@@ -11,7 +12,7 @@
       editor.destroy();
     }
 
-    editor = createEditor("", editorDom, autocomplete);
+    editor = createEditor(initial, editorDom, autocomplete);
   }
 </script>
 

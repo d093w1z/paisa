@@ -28,6 +28,11 @@ type LedgerFile struct {
 	// meaningful when git history is enabled; ignored otherwise. When
 	// empty, a default "paisa: update <file>" message is used.
 	Message string `json:"message"`
+	// Sha256 of Content as read from disk. A save that echoes it back as
+	// BaseSha256 is refused when the file has changed since (another writer
+	// appended to it), instead of overwriting that change.
+	Sha256     string `json:"sha256"`
+	BaseSha256 string `json:"base_sha256,omitempty"`
 }
 
 func GetFiles(db *gorm.DB) gin.H {
@@ -97,17 +102,29 @@ func SaveFile(db *gorm.DB, file LedgerFile) gin.H {
 	if extension := filepath.Ext(path); extension != "" && filepath.Ext(file.Name) != extension {
 		return gin.H{"errors": []ledger.LedgerFileError{}, "saved": false, "message": "File name must end with " + extension}
 	}
-	errors, _, err := validateFile(file)
-	if err != nil {
-		return gin.H{"errors": errors, "saved": false, "message": "Validation failed"}
-	}
-
 	dir := filepath.Dir(path)
 
 	filePath, err := utils.BuildSubPath(dir, file.Name)
 	if err != nil {
 		log.Warn(err)
-		return gin.H{"errors": errors, "saved": false, "message": "Invalid file name"}
+		return gin.H{"errors": []ledger.LedgerFileError{}, "saved": false, "message": "Invalid file name"}
+	}
+
+	// Another program may write the journal too (an importer). Hold its lock
+	// while saving, and refuse to overwrite what it wrote after this file
+	// was loaded.
+	unlock := lockJournalDir(dir)
+	defer unlock()
+	if file.BaseSha256 != "" {
+		if current, err := os.ReadFile(filePath); err == nil && contentSha256(current) != file.BaseSha256 {
+			return gin.H{"errors": []ledger.LedgerFileError{}, "saved": false, "stale": true,
+				"message": "This file changed since it was loaded (new transactions may have arrived). Reload and make the change again."}
+		}
+	}
+
+	errors, _, err := validateFile(file)
+	if err != nil {
+		return gin.H{"errors": errors, "saved": false, "message": "Validation failed"}
 	}
 
 	backupPath := filePath + ".backup." + time.Now().Format("2006-01-02-15-04-05.000")
@@ -227,6 +244,7 @@ func readLedgerFile(dir string, path string, gitEnabled bool) *LedgerFile {
 		Name:       name,
 		Content:    string(content),
 		GitEnabled: gitEnabled,
+		Sha256:     contentSha256(content),
 	}
 }
 
@@ -255,6 +273,7 @@ func readLedgerFileWithVersions(dir string, path string, gitEnabled bool) *Ledge
 	return &LedgerFile{
 		Name:       name,
 		Content:    string(content),
+		Sha256:     contentSha256(content),
 		Versions:   versionPaths,
 		GitEnabled: gitEnabled,
 	}

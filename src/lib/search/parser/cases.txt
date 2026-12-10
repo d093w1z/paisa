@@ -114,3 +114,11 @@ commodity = GOOG OR commodity =~ /iAPPL/i
 ==>
 
 Query(Clause(BooleanCondition(Clause(Condition(Property(Commodity),Operator("="),Value(String(UnQuoted)))),BooleanBinaryOperator(OR),Clause(Condition(Property(Commodity),Operator("=~"),Value(RegExp))))))
+
+# Status
+
+status = pending AND payee =~ /big tree/i
+
+==>
+
+Query(Clause(BooleanCondition(Clause(Condition(Property(Status),Operator("="),Value(String(UnQuoted)))),BooleanBinaryOperator(AND),Clause(Condition(Property(Payee),Operator("=~"),Value(RegExp))))))

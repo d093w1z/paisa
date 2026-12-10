@@ -1,5 +1,5 @@
 {
-  "availableForBudgeting": 500,
+  "availableForBudgeting": 1500,
   "budgetsByMonth": {
     "2022-02": {
       "date": "2022-02-01T00:00:00Z",
@@ -13,7 +13,7 @@
           "date": "2022-02-01T00:00:00Z",
           "expenses": [
             {
-              "id": 51,
+              "id": 91,
               "transaction_id": "2",
               "date": "2022-02-03T00:00:00Z",
               "payee": "Rent",

@@ -14,7 +14,8 @@
       "versions": [],
       "operation": "",
       "git_enabled": false,
-      "message": ""
+      "message": "",
+      "sha256": "5f5edb3aed9e4d7ebb469a4199eddfc5d9410e28578deccf2790d56320f60469"
     }
   ],
   "payees": [

@@ -413,6 +413,8 @@ interface File {
   content: string;
   versions: string[];
   git_enabled?: boolean;
+  // hash of content as loaded; sent back as base_sha256 so a save can't overwrite later changes
+  sha256?: string;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-empty-interface
@@ -657,6 +659,20 @@ export interface WriterTxn {
 }
 
 export type WriterError = { error: string };
+export interface WriterRule {
+  match?: string;
+  raw?: string;
+  account: string;
+  payee?: string;
+  channel?: string;
+  direction?: "in" | "out";
+  amount_min?: number;
+  amount_max?: number;
+  date_from?: string;
+  date_to?: string;
+  fallback?: boolean;
+  note?: string;
+}
 export type ReviewResult = {
   resolved: number[];
   account?: string;
@@ -1001,6 +1017,20 @@ export function ajax(
   route: "/api/writer/txns/paid-by",
   options?: RequestOptions
 ): Promise<PaidByResult | WriterError>;
+export function ajax(
+  route: "/api/writer/settings/rules",
+  options?: RequestOptions
+): Promise<{ rules: WriterRule[]; learned?: WriterRule[] } | WriterError>;
+export function ajax(
+  route: "/api/writer/settings/rules/test",
+  options?: RequestOptions
+): Promise<
+  { kind: "rule" | "learned" | null; index?: number; account: string; payee: string } | WriterError
+>;
+export function ajax(
+  route: "/api/writer/settings/accounts",
+  options?: RequestOptions
+): Promise<{ accounts: Record<string, string> } | WriterError>;
 export function ajax(
   route: "/api/writer/accounts",
   options?: RequestOptions

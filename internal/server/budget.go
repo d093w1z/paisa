@@ -46,8 +46,15 @@ func GetCurrentBudget(db *gorm.DB) gin.H {
 }
 
 func computeBudet(db *gorm.DB, forecastPostings, expensesPostings []posting.Posting) gin.H {
-	checkingBalance := accounting.CostSum(query.Init(db).AccountPrefix("Assets:Checking").All())
+	// The budget's money comes from the account its rules balance against (e.g. Assets:Bank); the
+	// Assets:Checking convention when there's none.
+	checking := "Assets:Checking"
+	if p := query.Init(db).Like("Assets:%").Forecast().Desc().First(); p != nil {
+		checking = p.Account
+	}
+	checkingBalance := accounting.CostSum(query.Init(db).AccountPrefix(checking).All())
 	availableForBudgeting := checkingBalance
+	availableNow := checkingBalance
 
 	forecasts := utils.GroupByMonth(forecastPostings)
 	expenses := utils.GroupByMonth(expensesPostings)
@@ -121,6 +128,11 @@ func computeBudet(db *gorm.DB, forecastPostings, expensesPostings []posting.Post
 			// Rollover was already reserved in the previous month.
 			availableForBudgeting = availableForBudgeting.Sub(availableThisMonth.Sub(rollover))
 			endOfMonthBalance := availableForBudgeting
+			if !date.After(currentMonth) {
+				// what's free now: budgets up to this month are set aside, future months' aren't yet
+				// (an open-ended monthly budget would otherwise put years of it into a "deficit")
+				availableNow = availableForBudgeting
+			}
 
 			budgetsByMonth[month] = Budget{
 				Date:               date,
@@ -135,7 +147,7 @@ func computeBudet(db *gorm.DB, forecastPostings, expensesPostings []posting.Post
 	return gin.H{
 		"budgetsByMonth":        budgetsByMonth,
 		"checkingBalance":       checkingBalance,
-		"availableForBudgeting": availableForBudgeting,
+		"availableForBudgeting": availableNow,
 	}
 }
 

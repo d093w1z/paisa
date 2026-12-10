@@ -27,7 +27,8 @@
       "versions": [],
       "operation": "",
       "git_enabled": false,
-      "message": ""
+      "message": "",
+      "sha256": "91e7d1c7b10d0e9587bac21367a15579dd63dce328fcb04454bcffbcdddcefa4"
     },
     {
       "name": "journals/2022/bank.ledger",
@@ -35,7 +36,8 @@
       "versions": [],
       "operation": "",
       "git_enabled": false,
-      "message": ""
+      "message": "",
+      "sha256": "96a87df8c6057eb27778fcc0c7158b4735d2b88db7b16efce3d94c37994daa10"
     },
     {
       "name": "journals/2022/bank/checking.ledger",
@@ -43,7 +45,8 @@
       "versions": [],
       "operation": "",
       "git_enabled": false,
-      "message": ""
+      "message": "",
+      "sha256": "aa6c2074bef54bedea379be985ea05c50fcca3c3c18383fd15ba534065cff8e1"
     }
   ],
   "payees": [
