@@ -1,11 +1,10 @@
 <script lang="ts">
   import { createEventDispatcher } from "svelte";
   import Modal from "./Modal.svelte";
-  import type { MergeView } from "@codemirror/merge";
   import { createDiffEditor } from "$lib/editor";
   import type { LedgerFile } from "$lib/utils";
   let editorDom: Element;
-  let editor: MergeView;
+  let editor: { destroy(): void };
   export let oldFiles: LedgerFile[] = [];
   export let newFiles: LedgerFile[] = [];
   export let updatedTransactionsCount = 0;
@@ -49,7 +48,7 @@
   bind:active={open}
   width="min(1300px, 100vw)"
   bodyClass="p-0 min-h-[500px]"
-  headerClass="pt-1 pb-1"
+  headerClass="pt-1 pb-1 is-flex-wrap-wrap"
   footerClass="is-justify-content-right"
 >
   <svelte:fragment slot="head" let:close>
@@ -65,30 +64,32 @@
       {#if changedOldFiles.length > 0}
         <div class="mr-3 mt-2"><b>{updatedTransactionsCount}</b> transaction(s) changed</div>
       {/if}
-      <p class="control">
-        <button
-          class="button"
-          disabled={selectedFileIndex <= 0}
-          on:click={(_e) => selectedFileIndex--}
-        >
-          <span class="icon is-small">
-            <i class="fas fa-chevron-left"></i>
-          </span>
-          <span>Prev</span>
-        </button>
-      </p>
-      <p class="control">
-        <button
-          class="button"
-          disabled={selectedFileIndex >= changedNewFiles.length - 1}
-          on:click={(_e) => selectedFileIndex++}
-        >
-          <span>Next</span>
-          <span class="icon is-small">
-            <i class="fas fa-chevron-right"></i>
-          </span>
-        </button>
-      </p>
+      {#if changedNewFiles.length > 1}
+        <p class="control">
+          <button
+            class="button"
+            disabled={selectedFileIndex <= 0}
+            on:click={(_e) => selectedFileIndex--}
+          >
+            <span class="icon is-small">
+              <i class="fas fa-chevron-left"></i>
+            </span>
+            <span>Prev</span>
+          </button>
+        </p>
+        <p class="control">
+          <button
+            class="button"
+            disabled={selectedFileIndex >= changedNewFiles.length - 1}
+            on:click={(_e) => selectedFileIndex++}
+          >
+            <span>Next</span>
+            <span class="icon is-small">
+              <i class="fas fa-chevron-right"></i>
+            </span>
+          </button>
+        </p>
+      {/if}
     </div>
     <button class="delete" aria-label="close" on:click={(e) => close(e)} />
   </svelte:fragment>

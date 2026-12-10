@@ -13,8 +13,9 @@
   import { editorState } from "$lib/search_query_editor";
   import { get } from "svelte/store";
   import { download } from "$lib/export";
+  import { page } from "$app/stores";
 
-  let buldEditOpen = false;
+  let buldEditOpen = $page.url.searchParams.has("q"); // arrived from a link (e.g. Review → All pending)
   let transactions: T[] = null;
   let filtered: T[] = [];
   let files: LedgerFile[] = [];
@@ -23,6 +24,11 @@
   let openPreviewModal = false;
   let accounts: string[] = [];
   let commodities: string[] = [];
+  // Bulk Edit acts on the ticked transactions, or on all the search shows when none are ticked
+  let picked: Record<string, boolean> = {};
+  $: pickedList = filtered ? filtered.filter((t) => picked[t.id]) : [];
+  $: targets = pickedList.length ? pickedList : filtered;
+  const initialQuery = $page.url.searchParams.get("q") || "";
 
   const debits = (t: T) => {
     return _.filter(t.postings, (p) => p.amount < 0);
@@ -70,7 +76,7 @@
   function showPreview(detail: any) {
     ({ newFiles, updatedTransactionsCount } = bulkEdit.applyChanges(
       files,
-      filtered,
+      targets,
       detail.operation,
       detail.args
     ));
@@ -81,7 +87,11 @@
     for (const newFile of newFiles) {
       const { saved, message } = await ajax("/api/editor/save", {
         method: "POST",
-        body: JSON.stringify({ name: newFile.name, content: newFile.content }),
+        body: JSON.stringify({
+          name: newFile.name,
+          content: newFile.content,
+          base_sha256: newFile.sha256
+        }),
         background: true
       });
 
@@ -98,6 +108,7 @@
         });
       }
     }
+    picked = {};
     await loadTransactions();
   }
 
@@ -125,6 +136,7 @@
                 <div class="field">
                   <div class="control">
                     <SearchQuery
+                      initial={initialQuery}
                       autocomplete={{
                         account: accounts,
                         commodity: commodities,
@@ -170,7 +182,22 @@
       {#if buldEditOpen}
         <div class="columns">
           <div class="column is-12" transition:slide>
-            <BulkEditForm {accounts} on:preview={(e) => showPreview(e.detail)} />
+            <BulkEditForm
+              {accounts}
+              targetCount={targets.length}
+              ticked={pickedList.length > 0}
+              on:preview={(e) => showPreview(e.detail)}
+            />
+            <div class="buttons are-small mt-2">
+              <button
+                class="button"
+                on:click={() => (picked = Object.fromEntries(filtered.map((t) => [t.id, true])))}
+                >Tick all shown</button
+              >
+              <button class="button" disabled={!pickedList.length} on:click={() => (picked = {})}
+                >Clear ticks ({pickedList.length})</button
+              >
+            </div>
           </div>
         </div>
       {/if}
@@ -186,7 +213,12 @@
             >
               <div slot="item" let:index let:style {style}>
                 {@const t = filtered[index]}
-                <Transaction {t} />
+                <Transaction
+                  {t}
+                  selectable={buldEditOpen}
+                  selected={!!picked[t.id]}
+                  on:toggle={() => (picked = { ...picked, [t.id]: !picked[t.id] })}
+                />
               </div>
             </VirtualList>
           </div>

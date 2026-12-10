@@ -409,6 +409,10 @@ const allowedCombinations: Record<string, Record<string, [number]>> = {
   [Terms.Note]: {
     "=": [Terms.String],
     "=~": [Terms.RegExp]
+  },
+  [Terms.Status]: {
+    "=": [Terms.String],
+    "=~": [Terms.RegExp]
   }
 };
 
@@ -552,6 +556,8 @@ function getProperty(
       return [transaction.fileName];
     case Terms.Note:
       return [transaction.note].concat(transaction.postings.map((posting) => posting.note));
+    case Terms.Status: // cleared (*), pending (!) or unmarked
+      return _.uniq(transaction.postings.map((posting) => posting.status));
   }
 }
 
@@ -645,6 +651,7 @@ export function createEditor(
       "payee",
       "filename",
       "note",
+      "status",
       "total",
       "AND",
       "OR",

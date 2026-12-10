@@ -150,7 +150,8 @@
       body: JSON.stringify({
         name: selectedFile.name,
         content: doc.toString(),
-        message: commitMessageOverride
+        message: commitMessageOverride,
+        base_sha256: selectedFile.sha256
       }),
       background: true
     });

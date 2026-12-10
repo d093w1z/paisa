@@ -15,7 +15,7 @@ import {
   completeFromList,
   ifIn
 } from "@codemirror/autocomplete";
-import { MergeView } from "@codemirror/merge";
+import { MergeView, getChunks, unifiedMergeView } from "@codemirror/merge";
 import { schedulePlugin } from "./transaction_tag";
 import dayjs from "dayjs";
 
@@ -54,6 +54,17 @@ export function createDiffEditor(oldContent: string, newContent: string, dom: El
     lintGutter(),
     linter((editor) => lint(editor, name))
   ];
+  if (window.matchMedia("(max-width: 768px)").matches) {
+    // phones: side by side doesn't fit, so one column with removed lines shown inline
+    const view = new EditorView({
+      doc: newContent,
+      parent: dom,
+      extensions: [...extensions, unifiedMergeView({ original: oldContent, mergeControls: false })]
+    });
+    const first = getChunks(view.state)?.chunks[0];
+    if (first) view.dispatch({ effects: EditorView.scrollIntoView(first.fromB, { y: "start" }) });
+    return view;
+  }
   return new MergeView({
     a: { extensions: extensions, doc: oldContent },
     b: { extensions: extensions, doc: newContent },

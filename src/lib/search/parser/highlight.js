@@ -14,6 +14,7 @@ export const queryHighlighting = styleTags({
   Total: t.special(t.variableName),
   Date: t.special(t.variableName),
   Payee: t.special(t.variableName),
+  Status: t.special(t.variableName),
   "( )": t.paren,
   "[ ]": t.squareBracket,
   "= =~ < > <= >=": t.operator

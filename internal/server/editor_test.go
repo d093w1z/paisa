@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/ananthakumaran/paisa/internal/config"
 	"github.com/ananthakumaran/paisa/internal/utils"
@@ -147,5 +148,47 @@ func TestSaveFileKeepsFilenameWithCorrectExtension(t *testing.T) {
 			}
 			require.Contains(t, names, name)
 		})
+	}
+}
+
+// A save made from content loaded before another writer appended to the file
+// must not overwrite that append.
+func TestSaveRefusesStaleContent(t *testing.T) {
+	base := t.TempDir()
+	configureEditor(t, base, false)
+	path := filepath.Join(base, "pending.ledger")
+	writeEditorFile(t, path, "loaded\n")
+	loaded := GetFile(LedgerFile{Name: "pending.ledger"})["file"].(*LedgerFile)
+	require.Equal(t, contentSha256([]byte("loaded\n")), loaded.Sha256)
+
+	writeEditorFile(t, path, "loaded\nappended by the importer\n")
+	res := SaveFile(nil, LedgerFile{Name: "pending.ledger", Content: "edited\n", BaseSha256: loaded.Sha256})
+	require.Equal(t, false, res["saved"])
+	require.Equal(t, true, res["stale"])
+	content, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, "loaded\nappended by the importer\n", string(content))
+}
+
+// While the importer holds the journal lock, a save waits for it.
+func TestSaveWaitsForJournalLock(t *testing.T) {
+	base := t.TempDir()
+	writeEditorFile(t, filepath.Join(base, JournalLockFile), "")
+	unlock := lockJournalDir(base)
+	done := make(chan struct{})
+	go func() {
+		lockJournalDir(base)()
+		close(done)
+	}()
+	select {
+	case <-done:
+		t.Fatal("second lock acquired while the first was held")
+	case <-time.After(100 * time.Millisecond):
+	}
+	unlock()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("lock not released")
 	}
 }

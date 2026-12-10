@@ -15,6 +15,7 @@
   import COLORS from "$lib/colors";
   import LevelItem from "$lib/components/LevelItem.svelte";
   import ZeroState from "$lib/components/ZeroState.svelte";
+  import BudgetForm from "$lib/components/BudgetForm.svelte";
 
   const monthStart = now().startOf("month");
   let budgetsByMonth: Record<string, Budget> = {};
@@ -22,13 +23,14 @@
   let currentMonthBudget: Budget;
   let checkingBalance: number, availableForBudgeting: number;
   let isEmpty = false;
+  let editing = false;
 
   $: {
     currentMonthBudget = budgetsByMonth[$month];
     currentMonthAccountBudgets = budgetsByMonth[$month]?.accounts || [];
   }
 
-  onMount(async () => {
+  async function load() {
     ({ budgetsByMonth, checkingBalance, availableForBudgeting } = await ajax("/api/budget"));
     setAllowedDateRange(
       _.chain(budgetsByMonth)
@@ -38,10 +40,10 @@
         .value()
     );
 
-    if (_.isEmpty(budgetsByMonth)) {
-      isEmpty = true;
-    }
-  });
+    isEmpty = _.isEmpty(budgetsByMonth);
+  }
+
+  onMount(load);
 </script>
 
 <section class="section">
@@ -75,9 +77,24 @@
       <div class="column">
         <div class="is-flex">
           <div style="max-width: 800px; min-width: 350px; width: 100%; margin: auto;">
-            <ZeroState item={!isEmpty}>
-              <strong>Oops!</strong> You haven't set a budget yet. Checkout the
-              <a href={helpUrl("budget")}>docs</a> page to get started.
+            {#if editing}
+              <BudgetForm
+                on:cancel={() => (editing = false)}
+                on:saved={async () => {
+                  editing = false;
+                  await load();
+                }}
+              />
+            {:else}
+              <div class="has-text-right mb-3">
+                <button class="button is-small" on:click={() => (editing = true)}
+                  >{isEmpty ? "Set a budget" : "Change budgets"}</button
+                >
+              </div>
+            {/if}
+            <ZeroState item={!isEmpty || editing}>
+              <strong>No budget yet.</strong> Use <b>Set a budget</b> above: pick categories and a
+              monthly amount for each. (<a href={helpUrl("budget")}>How budgets work</a>)
             </ZeroState>
 
             {#each currentMonthAccountBudgets as accountBudget (accountBudget)}

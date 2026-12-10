@@ -521,6 +521,12 @@
               >Find &amp; re-categorize</a
             >
           </li>
+          <li>
+            <!-- every unconfirmed entry in Bulk Edit: tick some, then re-categorize, split, rename or delete -->
+            <a href="/ledger/transaction?q={encodeURIComponent('status = pending')}"
+              >All pending in Bulk Edit</a
+            >
+          </li>
         </ul>
       </div>
     {/if}

@@ -27,7 +27,8 @@
       "versions": [],
       "operation": "",
       "git_enabled": false,
-      "message": ""
+      "message": "",
+      "sha256": "8bc2f0e17193b42bfebf6d09d5c0486713492c4c87e0ab4b64511b5b42496dc6"
     },
     {
       "name": "journals/2021/credit-card.ledger",
@@ -35,7 +36,8 @@
       "versions": [],
       "operation": "",
       "git_enabled": false,
-      "message": ""
+      "message": "",
+      "sha256": "f03e6ca2228ac2c67ecdc60f39adb4df40ca12e5f7e8532f072e283dc53a23f0"
     },
     {
       "name": "journals/2022/bank.ledger",
@@ -43,7 +45,8 @@
       "versions": [],
       "operation": "",
       "git_enabled": false,
-      "message": ""
+      "message": "",
+      "sha256": "96a87df8c6057eb27778fcc0c7158b4735d2b88db7b16efce3d94c37994daa10"
     },
     {
       "name": "journals/2022/bank/checking.ledger",
@@ -51,7 +54,8 @@
       "versions": [],
       "operation": "",
       "git_enabled": false,
-      "message": ""
+      "message": "",
+      "sha256": "aa6c2074bef54bedea379be985ea05c50fcca3c3c18383fd15ba534065cff8e1"
     }
   ],
   "payees": [
