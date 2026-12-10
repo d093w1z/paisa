@@ -368,13 +368,18 @@ func (r *Repo) computeAheadBehind(remoteName string, branch string, auth transpo
 	err = r.repo.Fetch(&git.FetchOptions{RemoteName: remoteName, Auth: auth, RefSpecs: []config.RefSpec{
 		config.RefSpec(fmt.Sprintf("+refs/heads/%s:refs/remotes/%s/%s", branch, remoteName, branch)),
 	}})
-	if err != nil && !errors.Is(err, git.NoErrAlreadyUpToDate) {
+	// A new, empty remote (or one without this branch yet) is reachable: everything local is ahead.
+	remoteMissing := errors.Is(err, transport.ErrEmptyRemoteRepository) || errors.Is(err, git.NoMatchingRefSpecError{})
+	if err != nil && !remoteMissing && !errors.Is(err, git.NoErrAlreadyUpToDate) {
 		return 0, 0, err
 	}
 
 	localHashes, err := r.hashSetForRef(plumbing.HEAD.String())
 	if err != nil {
 		return 0, 0, err
+	}
+	if remoteMissing {
+		return len(localHashes), 0, nil
 	}
 
 	remoteRef := fmt.Sprintf("refs/remotes/%s/%s", remoteName, branch)
@@ -449,13 +454,26 @@ func (r *Repo) Push(remoteName string, branch string, token string) error {
 		return ErrSSHNotSupported
 	}
 
-	auth := &githttp.BasicAuth{Username: "x-access-token", Password: token}
+	return r.push(remoteName, branch, HTTPAuth(token))
+}
+
+// push sends the checked-out branch, whatever its local name (a repo made by `git init` may be on master),
+// to branch on the remote. Pushing refs/heads/<branch> instead would report "already up to date" and send
+// nothing when no local branch has that name.
+func (r *Repo) push(remoteName string, branch string, auth transport.AuthMethod) error {
+	head, err := r.repo.Head()
+	if err != nil {
+		return fmt.Errorf("nothing to push: %w", err)
+	}
+	if !head.Name().IsBranch() {
+		return errors.New("nothing to push: no branch is checked out")
+	}
 
 	err = r.repo.Push(&git.PushOptions{
 		RemoteName: remoteName,
 		Auth:       auth,
 		RefSpecs: []config.RefSpec{
-			config.RefSpec(fmt.Sprintf("refs/heads/%s:refs/heads/%s", branch, branch)),
+			config.RefSpec(fmt.Sprintf("%s:refs/heads/%s", head.Name(), branch)),
 		},
 	})
 	if err != nil && errors.Is(err, git.NoErrAlreadyUpToDate) {
