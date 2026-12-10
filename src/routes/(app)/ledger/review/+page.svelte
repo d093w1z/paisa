@@ -251,6 +251,81 @@
     await load();
   }
 
+  // An alert from a card or account the writer doesn't know (a new or reissued card): say which ledger
+  // account it is; that's saved in the writer's settings, and every waiting alert from it is retried.
+  let cardAccount: Record<number, string> = {};
+  async function addAccount(item: ReviewItem) {
+    const key = item.account_key;
+    const account = (cardAccount[item.id] || "").trim();
+    if (!key || !account) return notify("Pick the account first", false);
+    const cur = await ajax("/api/writer/settings/accounts");
+    if (failed(cur)) return notify(cur.error, false);
+    const saved = await ajax("/api/writer/settings/accounts", {
+      method: "PUT",
+      body: JSON.stringify({ accounts: { ...cur.accounts, [key]: account } })
+    });
+    if (failed(saved)) return notify(saved.error, false);
+    let n = 0;
+    for (const it of items.filter((i) => i.account_key === key)) {
+      const res = await post("/api/writer/review/:id", { retry: true }, it.id);
+      if (failed(res)) return notify(res.error, false);
+      n++;
+    }
+    notify(`${key} is ${account} now; ${n} alert${n === 1 ? "" : "s"} imported`);
+    await load();
+  }
+
+  // A message the writer can't read: book it by hand. Amount and direction are guessed from the text.
+  type ManualForm = { date: string; amount: string; out: boolean; account: string; payee: string };
+  let manual: Record<number, ManualForm> = {};
+  let bankAccounts: string[] = [];
+  async function startManual(item: ReviewItem) {
+    if (!bankAccounts.length) {
+      const r = await ajax("/api/writer/settings/accounts");
+      if (failed(r)) return notify(r.error, false);
+      bankAccounts = _.uniq(Object.values(r.accounts)).sort();
+    }
+    const text = item.raw || "";
+    const amt = text.match(/(?:Rs\.?|INR|₹)\s?([\d,]+(?:\.\d+)?)/i);
+    const d = text.match(/\b(\d{1,2})[-/.](\d{1,2})[-/.](\d{2}|\d{4})\b/); // Indian day-month-year
+    const date = d
+      ? `${d[3].length === 2 ? "20" + d[3] : d[3]}-${d[2].padStart(2, "0")}-${d[1].padStart(
+          2,
+          "0"
+        )}`
+      : "";
+    manual[item.id] = {
+      date: /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(date)
+        ? date
+        : new Date().toISOString().slice(0, 10),
+      amount: amt ? amt[1].replace(/,/g, "") : "",
+      out: !/credited|received|deposited|refund/i.test(text),
+      account: "",
+      payee: ""
+    };
+  }
+  async function saveManual(item: ReviewItem) {
+    const m = manual[item.id];
+    const amount = Math.abs(parseFloat(m.amount));
+    if (!amount || !m.account || !m.payee.trim())
+      return notify("Fill in amount, account and payee", false);
+    const res = await post(
+      "/api/writer/review/:id",
+      {
+        manual: {
+          date: m.date,
+          amount: m.out ? -amount : amount,
+          account: m.account,
+          payee: m.payee
+        }
+      },
+      item.id
+    );
+    if (failed(res)) return notify(res.error, false);
+    notify(`Booked (${res.retried?.status ?? "done"})`);
+    await load();
+  }
+
   async function unknownAccount(item: ReviewItem, action: "retry" | "void") {
     const res = await post("/api/writer/review/:id", { [action]: true }, item.id);
     if (failed(res)) return notify(res.error, false);
@@ -781,12 +856,19 @@
                     >{item.amount ? formatCurrency(Number(item.amount), 2) : ""}</td
                   >
                   {#if item.reason === "unknown_account"}
-                    <td colspan="3" class="full"
-                      >Add this card/account to <code>accounts.yaml</code>, then retry.</td
-                    >
+                    <td colspan="3" class="full">
+                      Which account is <b>{item.account_key}</b>? (a new card: e.g.
+                      Liabilities:CC:HDFC-Black)
+                      <CategorySelect
+                        options={accounts.filter((a) => /^(Assets|Liabilities):/.test(a))}
+                        placeholder="Account"
+                        roots={["Assets", "Liabilities"]}
+                        bind:value={cardAccount[item.id]}
+                      />
+                    </td>
                     <td>
-                      <button class="button is-small" on:click={() => unknownAccount(item, "retry")}
-                        >Retry</button
+                      <button class="button is-small is-link" on:click={() => addAccount(item)}
+                        >Save &amp; import</button
                       >
                       <button
                         class="button is-small is-danger is-light"
@@ -794,11 +876,51 @@
                       >
                     </td>
                   {:else if item.reason === "parse_failed"}
-                    <td colspan="3" class="full"
-                      >Message not understood. Retry once the writer has a template for it; dismiss
-                      it if it isn't a transaction.</td
-                    >
+                    <td colspan="3" class="full">
+                      Message not understood. Enter it yourself, retry once the writer can read it,
+                      or dismiss it if it isn't a transaction.
+                      {#if manual[item.id]}
+                        <div class="manual mt-2">
+                          <input
+                            class="input is-small"
+                            type="date"
+                            bind:value={manual[item.id].date}
+                          />
+                          <input
+                            class="input is-small"
+                            inputmode="decimal"
+                            placeholder="₹"
+                            bind:value={manual[item.id].amount}
+                          />
+                          <div class="select is-small">
+                            <select bind:value={manual[item.id].out}>
+                              <option value={true}>spent</option>
+                              <option value={false}>received</option>
+                            </select>
+                          </div>
+                          <div class="select is-small">
+                            <select bind:value={manual[item.id].account}>
+                              <option value="">from/to account…</option>
+                              {#each bankAccounts as a}<option value={a}>{a}</option>{/each}
+                            </select>
+                          </div>
+                          <input
+                            class="input is-small"
+                            placeholder="Payee"
+                            bind:value={manual[item.id].payee}
+                          />
+                          <button class="button is-small is-link" on:click={() => saveManual(item)}
+                            >Book it</button
+                          >
+                        </div>
+                      {/if}
+                    </td>
                     <td>
+                      {#if !manual[item.id]}
+                        <button class="button is-small is-link" on:click={() => startManual(item)}
+                          >Enter it</button
+                        >
+                      {/if}
                       <button class="button is-small" on:click={() => unknownAccount(item, "retry")}
                         >Retry</button
                       >
@@ -1197,5 +1319,15 @@
     .stats:not(.open) .extra {
       display: none;
     }
+  }
+  .manual {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    align-items: center;
+  }
+  .manual input {
+    width: auto;
+    flex: 1 1 7rem;
   }
 </style>

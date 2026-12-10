@@ -397,6 +397,7 @@
           <CategorySelect
             options={accounts.filter((a) => /^(Assets|Liabilities):/.test(a))}
             placeholder="Liabilities:CC:HDFC"
+            roots={["Assets", "Liabilities"]}
             bind:value={b.account}
           />
           <button

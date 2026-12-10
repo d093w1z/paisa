@@ -643,6 +643,7 @@ export interface ReviewItem {
   status: string | null;
   raw: string | null;
   suggestions?: string[];
+  account_key?: string; // unknown_account: the alert's BANK-last4
 }
 
 export interface WriterTxn {

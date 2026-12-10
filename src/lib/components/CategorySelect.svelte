@@ -22,7 +22,8 @@
     "Assets:Receivables",
     "Liabilities:EMI"
   ];
-  const underRoot = (a: string) => ROOTS.some((r) => a === r || a.startsWith(r + ":"));
+  export let roots = ROOTS; // where a new name may go (an account picker: ["Assets", "Liabilities"])
+  const underRoot = (a: string) => roots.some((r) => a === r || a.startsWith(r + ":"));
   const ancestors = (a: string) =>
     a.split(":").map((_p, i, parts) => parts.slice(0, i + 1).join(":"));
 
