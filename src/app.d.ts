@@ -39,6 +39,7 @@ interface UserConfig {
     name: string;
     icon: string;
   }[];
+  doctor_ignore?: { issue: string; account: string }[];
 }
 
 interface Runtime {

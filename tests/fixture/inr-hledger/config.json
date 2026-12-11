@@ -51,6 +51,7 @@
         "expiration_date": "2030-10-31"
       }
     ],
+    "doctor_ignore": [],
     "git_history": {
       "enabled": "no",
       "auto_init": "no",
@@ -362,6 +363,40 @@
         "maximum": 12,
         "minimum": 1,
         "type": "integer"
+      },
+      "doctor_ignore": {
+        "default": [
+          {
+            "account": "Expenses:Shopping",
+            "issue": "Debit Entry"
+          }
+        ],
+        "description": "Doctor issues you have checked and accept, per account. Refunds to an expense account, for example, show up as Debit Entry.",
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "account": {
+              "description": "Account, or a pattern like Expenses:*",
+              "type": "string"
+            },
+            "issue": {
+              "description": "The issue to hide",
+              "enum": [
+                "Negative Balance",
+                "Credit Entry",
+                "Debit Entry"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "issue",
+            "account"
+          ],
+          "type": "object",
+          "ui:header": "account"
+        },
+        "type": "array"
       },
       "git_history": {
         "additionalProperties": false,

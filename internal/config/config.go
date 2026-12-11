@@ -163,6 +163,13 @@ type GitHistory struct {
 	RepoMode string `json:"repo_mode" yaml:"repo_mode"`
 }
 
+// An acknowledged Doctor issue: refunds to an expense account are normal, so its "Debit Entry" warnings
+// can be hidden for that account. Account is a glob, as in allocation targets (Expenses:*).
+type DoctorIgnore struct {
+	Issue   string `json:"issue" yaml:"issue"`
+	Account string `json:"account" yaml:"account"`
+}
+
 type Config struct {
 	JournalPath                string       `json:"journal_path" yaml:"journal_path"`
 	DBPath                     string       `json:"db_path" yaml:"db_path"`
@@ -196,6 +203,8 @@ type Config struct {
 
 	CreditCards []CreditCard `json:"credit_cards" yaml:"credit_cards"`
 
+	DoctorIgnore []DoctorIgnore `json:"doctor_ignore" yaml:"doctor_ignore"`
+
 	GitHistory GitHistory `json:"git_history" yaml:"git_history"`
 }
 
@@ -223,6 +232,7 @@ var defaultConfig = Config{
 	Goals:                      Goals{Retirement: []RetirementGoal{}, Savings: []SavingsGoal{}},
 	UserAccounts:               []UserAccount{},
 	CreditCards:                []CreditCard{},
+	DoctorIgnore:               []DoctorIgnore{},
 	GitHistory: GitHistory{
 		Enabled:     No,
 		AutoInit:    No,

@@ -31,6 +31,21 @@ type Issue struct {
 	Summary     string `json:"summary"`
 	Description string `json:"description"`
 	Details     string `json:"details"`
+	Account     string `json:"account,omitempty"` // set for per-account issues, which doctor_ignore can hide
+}
+
+// An issue about one account
+type accountError struct{ account, msg string }
+
+func (e accountError) Error() string { return e.msg }
+
+func ignored(summary, account string) bool {
+	for _, ig := range config.GetConfig().DoctorIgnore {
+		if match, _ := filepath.Match(ig.Account, account); ig.Issue == summary && match {
+			return true
+		}
+	}
+	return false
 }
 
 type Rule struct {
@@ -84,14 +99,23 @@ func init() {
 
 func GetDiagnosis(db *gorm.DB) gin.H {
 	issues := make([]Issue, 0)
+	hidden := 0
 	for _, rule := range rules {
-		for _, error := range rule.Predicate(db) {
+		for _, err := range rule.Predicate(db) {
 			issue := rule.Issue
-			issue.Details = error.Error()
+			issue.Details = err.Error()
+			var ae accountError
+			if errors.As(err, &ae) {
+				issue.Account = ae.account
+				if ignored(issue.Summary, ae.account) {
+					hidden++
+					continue
+				}
+			}
 			issues = append(issues, issue)
 		}
 	}
-	return gin.H{"issues": issues}
+	return gin.H{"issues": issues, "ignored": hidden}
 }
 
 func ruleAssetRegisterNonNegative(db *gorm.DB) []error {
@@ -100,7 +124,7 @@ func ruleAssetRegisterNonNegative(db *gorm.DB) []error {
 	for account, ps := range lo.GroupBy(assets, func(posting posting.Posting) string { return posting.Account }) {
 		for _, balance := range accounting.Register(ps) {
 			if balance.Quantity.LessThan(decimal.NewFromFloat(0.01).Neg()) {
-				errs = append(errs, errors.New(fmt.Sprintf("<b>%s</b> account went negative (%.2f) on %s", account, balance.Quantity.InexactFloat64(), balance.Date.Format(DATE_FORMAT))))
+				errs = append(errs, accountError{account, fmt.Sprintf("<b>%s</b> account went negative (%.2f) on %s", account, balance.Quantity.InexactFloat64(), balance.Date.Format(DATE_FORMAT))})
 				break
 			}
 		}
@@ -113,7 +137,7 @@ func ruleNonCreditAccount(db *gorm.DB) []error {
 	incomes := query.Init(db).Like("Income:%").NotLike("Income:CapitalGains:%").All()
 	for _, p := range incomes {
 		if p.Amount.GreaterThan(decimal.NewFromFloat(0.01)) {
-			errs = append(errs, errors.New(fmt.Sprintf("<b>%.4f</b> got credited to <b>%s</b> on %s", p.Amount.InexactFloat64(), p.Account, p.Date.Format(DATE_FORMAT))))
+			errs = append(errs, accountError{p.Account, fmt.Sprintf("<b>%.4f</b> got credited to <b>%s</b> on %s", p.Amount.InexactFloat64(), p.Account, p.Date.Format(DATE_FORMAT))})
 		}
 	}
 	return errs
@@ -124,7 +148,7 @@ func ruleNonDebitAccount(db *gorm.DB) []error {
 	incomes := query.Init(db).Like("Expenses:%").All()
 	for _, p := range incomes {
 		if p.Amount.LessThan(decimal.NewFromFloat(0.01).Neg()) {
-			errs = append(errs, errors.New(fmt.Sprintf("<b>%.4f</b> got debited from <b>%s</b> on %s", p.Amount.InexactFloat64(), p.Account, p.Date.Format(DATE_FORMAT))))
+			errs = append(errs, accountError{p.Account, fmt.Sprintf("<b>%.4f</b> got debited from <b>%s</b> on %s", p.Amount.InexactFloat64(), p.Account, p.Date.Format(DATE_FORMAT))})
 		}
 	}
 	return errs
