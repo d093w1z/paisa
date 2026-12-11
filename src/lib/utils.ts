@@ -317,6 +317,7 @@ export interface Issue {
   summary: string;
   description: string;
   details: string;
+  account?: string; // per-account issues can be ignored (doctor_ignore in the config)
 }
 
 export interface ScheduleALSection {
@@ -698,7 +699,7 @@ export function ajax(
 export function ajax(route: "/api/schedule_al"): Promise<{
   schedule_als: Record<string, ScheduleAL>;
 }>;
-export function ajax(route: "/api/diagnosis"): Promise<{ issues: Issue[] }>;
+export function ajax(route: "/api/diagnosis"): Promise<{ issues: Issue[]; ignored: number }>;
 export function ajax(route: "/api/logs"): Promise<{ logs: Log[] }>;
 export function ajax(
   route: "/api/investment"

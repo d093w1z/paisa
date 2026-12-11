@@ -1133,6 +1133,28 @@
         "additionalProperties": false
       }
     },
+    "doctor_ignore": {
+      "type": "array",
+      "description": "Doctor issues you have checked and accept, per account. Refunds to an expense account, for example, show up as Debit Entry.",
+      "default": [{ "issue": "Debit Entry", "account": "Expenses:Shopping" }],
+      "items": {
+        "type": "object",
+        "ui:header": "account",
+        "properties": {
+          "issue": {
+            "type": "string",
+            "description": "The issue to hide",
+            "enum": ["Negative Balance", "Credit Entry", "Debit Entry"]
+          },
+          "account": {
+            "type": "string",
+            "description": "Account, or a pattern like Expenses:*"
+          }
+        },
+        "required": ["issue", "account"],
+        "additionalProperties": false
+      }
+    },
     "git_history": {
       "description": "Git based version history for the journal directory. The auth token itself is never stored here, it is kept in the OS keychain (or an encrypted fallback file)",
       "type": "object",
