@@ -347,6 +347,35 @@
     await load();
   }
 
+  // An SMS about money from a sender that isn't a listed bank: list it as a bank (and read its
+  // messages again) or as not a bank (and drop them). Every waiting message from it is handled.
+  async function sender(item: ReviewItem, bank: boolean) {
+    const id = item.sender_id;
+    const cur = await ajax("/api/writer/settings/senders");
+    if (failed(cur)) return notify(cur.error, false);
+    const list = bank ? "banks" : "ignore";
+    const saved = await ajax("/api/writer/settings/senders", {
+      method: "PUT",
+      body: JSON.stringify({ senders: { ...cur.senders, [list]: [...cur.senders[list], id] } })
+    });
+    if (failed(saved)) return notify(saved.error, false);
+    let unread = 0;
+    for (const it of items.filter((i) => i.reason === "unknown_sender" && i.sender_id === id)) {
+      const res = await post(
+        "/api/writer/review/:id",
+        bank ? { retry: true } : { void: true },
+        it.id
+      );
+      if (failed(res)) unread++; // no template for this bank yet: it stays, to be entered by hand
+    }
+    notify(
+      bank
+        ? `${id} is a bank now` + (unread ? `; ${unread} message(s) need entering by hand` : "")
+        : `${id} won't be asked about again`
+    );
+    await load();
+  }
+
   async function unknownAccount(item: ReviewItem, action: "retry" | "void") {
     const res = await post("/api/writer/review/:id", { [action]: true }, item.id);
     if (failed(res)) return notify(res.error, false);
@@ -922,10 +951,23 @@
                         on:click={() => unknownAccount(item, "void")}>Dismiss</button
                       >
                     </td>
-                  {:else if item.reason === "parse_failed"}
+                  {:else if item.reason === "parse_failed" || item.reason === "unknown_sender"}
                     <td colspan="3" class="full">
-                      Message not understood. Enter it yourself, retry once the writer can read it,
-                      or dismiss it if it isn't a transaction.
+                      {#if item.reason === "unknown_sender"}
+                        <b>{item.sender_id}</b> isn't one of your bank SMS senders. Is it your bank?
+                        <div class="buttons mt-1 mb-0">
+                          <button
+                            class="button is-small is-link"
+                            on:click={() => sender(item, true)}>Yes, my bank</button
+                          >
+                          <button class="button is-small" on:click={() => sender(item, false)}
+                            >No, don't ask again</button
+                          >
+                        </div>
+                      {:else}
+                        Message not understood. Enter it yourself, retry once the writer can read
+                        it, or dismiss it if it isn't a transaction.
+                      {/if}
                       {#if manual[item.id]}
                         <div class="manual mt-2">
                           <input

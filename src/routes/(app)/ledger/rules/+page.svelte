@@ -15,15 +15,23 @@
   let rules: WriterRule[] = [];
   let learned: WriterRule[] = [];
   let banks: { key: string; account: string }[] = [];
+  // SMS sender IDs (comma-separated on screen): banks are read, ignored ones are never asked about
+  let senders = { banks: "", ignore: "" };
   let accounts: string[] = [];
   let editing: number | null = null;
   // unsaved changes: what's on screen differs from what was loaded or last saved
   let saved = "";
   let savedBanks = "";
   // `shown` too: editing a field of a shown rule invalidates `shown`, not `rules`
-  const differs = (now: unknown, _shown: unknown, was: string) => !!was && JSON.stringify(now) !== was;
+  const differs = (now: unknown, _shown: unknown, was: string) =>
+    !!was && JSON.stringify(now) !== was;
   $: dirty = differs(rules, shown, saved);
-  $: banksDirty = !!savedBanks && JSON.stringify(banks) !== savedBanks;
+  $: banksDirty = !!savedBanks && JSON.stringify([banks, senders]) !== savedBanks;
+  const ids = (s: string) => s.split(/[\s,]+/).filter(Boolean);
+  const showSenders = (x: { banks: string[]; ignore: string[] }) => ({
+    banks: (x.banks || []).join(", "),
+    ignore: (x.ignore || []).join(", ")
+  });
   let saving = false;
   let filter = "";
 
@@ -37,19 +45,21 @@
     toast.toast({ message, type: ok ? "is-success" : "is-danger", duration: ok ? 3000 : 10000 });
 
   onMount(async () => {
-    const [r, b, a] = await Promise.all([
+    const [r, b, a, sd] = await Promise.all([
       ajax("/api/writer/settings/rules"),
       ajax("/api/writer/settings/accounts"),
-      ajax("/api/writer/accounts")
+      ajax("/api/writer/accounts"),
+      ajax("/api/writer/settings/senders")
     ]);
-    error = fail(r) || fail(b) || fail(a);
+    error = fail(r) || fail(b) || fail(a) || fail(sd);
     if (error) return;
     rules = (r as any).rules || [];
     learned = (r as any).learned || [];
     banks = _.map((b as any).accounts || {}, (account, key) => ({ key, account }));
     accounts = a as string[];
+    senders = showSenders((sd as any).senders);
     saved = JSON.stringify(rules);
-    savedBanks = JSON.stringify(banks);
+    savedBanks = JSON.stringify([banks, senders]);
   });
 
   $: shown = rules
@@ -110,10 +120,19 @@
         accounts: Object.fromEntries(banks.filter((b) => b.key).map((b) => [b.key, b.account]))
       })
     });
-    saving = false;
-    if (fail(r)) return say(`Not saved: ${fail(r)}`, false);
+    if (fail(r)) {
+      saving = false;
+      return say(`Not saved: ${fail(r)}`, false);
+    }
     banks = _.map((r as any).accounts, (account, key) => ({ key, account }));
-    savedBanks = JSON.stringify(banks);
+    const sd = await ajax("/api/writer/settings/senders", {
+      method: "PUT",
+      body: JSON.stringify({ senders: { banks: ids(senders.banks), ignore: ids(senders.ignore) } })
+    });
+    saving = false;
+    if (fail(sd)) return say(`Accounts saved; senders not saved: ${fail(sd)}`, false);
+    senders = showSenders((sd as any).senders);
+    savedBanks = JSON.stringify([banks, senders]);
     say("Accounts saved.");
   }
 
@@ -415,6 +434,19 @@
           banks = [...banks, { key: "", account: "" }];
         }}>Add an account</button
       >
+      <div class="field mt-5">
+        <label class="label is-small" for="sms-banks">Bank SMS senders</label>
+        <p class="is-size-7 mb-1">
+          The sender ID your SMS app shows, e.g. AX-HDFCBK-S → HDFCBK. Only these are read. An SMS
+          about money from a sender not listed shows up in Review to ask.
+        </p>
+        <textarea id="sms-banks" class="textarea is-small" rows="2" bind:value={senders.banks} />
+      </div>
+      <div class="field">
+        <label class="label is-small" for="sms-ignore">Not banks</label>
+        <p class="is-size-7 mb-1">Shops and apps whose payment SMS shouldn't be asked about.</p>
+        <textarea id="sms-ignore" class="textarea is-small" rows="2" bind:value={senders.ignore} />
+      </div>
       {#if banksDirty}
         <div class="save-bar box p-3">
           <span class="is-size-7">Unsaved changes</span>
