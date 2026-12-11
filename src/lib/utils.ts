@@ -1036,6 +1036,18 @@ export function ajax(
   route: "/api/writer/accounts",
   options?: RequestOptions
 ): Promise<string[] | WriterError>;
+export function ajax(
+  route: "/api/writer/payslip",
+  options?: RequestOptions
+): Promise<
+  | {
+      status: "applied" | "already_applied" | "waiting";
+      gross?: string;
+      net?: string;
+      reason?: string;
+    }
+  | WriterError
+>;
 
 export async function ajax(
   route: string,
@@ -1055,9 +1067,8 @@ export async function ajax(
 
   options = options || {};
 
-  options.headers = {
-    "Content-Type": "application/json"
-  };
+  // a FormData body (file upload) sets its own multipart Content-Type
+  options.headers = options.body instanceof FormData ? {} : { "Content-Type": "application/json" };
 
   const token = localStorage.getItem(tokenKey);
   if (!_.isEmpty(token)) {

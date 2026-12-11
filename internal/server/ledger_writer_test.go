@@ -52,7 +52,7 @@ func TestLedgerWriterProxy(t *testing.T) {
 	require.Equal(t, 200, do("GET", "/api/writer/txns?q=zomato").StatusCode)
 	require.Equal(t, "q=zomato", got.URL.RawQuery)
 	for _, c := range [][2]string{{"GET", "/api/writer/settings/rules"}, {"PUT", "/api/writer/settings/rules"},
-		{"POST", "/api/writer/settings/rules/test"}, {"GET", "/api/writer/settings/accounts"}, {"PUT", "/api/writer/settings/accounts"}} {
+		{"POST", "/api/writer/settings/rules/test"}, {"GET", "/api/writer/settings/accounts"}, {"PUT", "/api/writer/settings/accounts"}, {"POST", "/api/writer/payslip"}} {
 		require.Equal(t, 200, do(c[0], c[1]).StatusCode, c)
 	}
 
