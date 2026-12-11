@@ -28,7 +28,8 @@
       "versions": [],
       "operation": "",
       "git_enabled": false,
-      "message": ""
+      "message": "",
+      "sha256": "b5927cee2eb93f7e609a9080bede8adbb9e5eb788109bb75a966fc3d909528c6"
     },
     {
       "name": "journals/2022/bank.beancount",
@@ -36,7 +37,8 @@
       "versions": [],
       "operation": "",
       "git_enabled": false,
-      "message": ""
+      "message": "",
+      "sha256": "227c9f4f7ecfcb321056d3b2808bddc80d1edb0c5976f2303f364803836e2e82"
     },
     {
       "name": "journals/2022/bank/checking.beancount",
@@ -44,7 +46,8 @@
       "versions": [],
       "operation": "",
       "git_enabled": false,
-      "message": ""
+      "message": "",
+      "sha256": "64d3c00b2a32b2d591d072ef96118129daccc16db2c6e41d23b3a1714f63b28d"
     }
   ],
   "payees": [
