@@ -88,7 +88,8 @@
         </li>
         <li>
           <b>Sunday digest</b>: a weekly summary on the phone (spending against budget, card bills
-          due, goals).
+          due, goals). On the 1st, a <b>scorecard</b> for the month before: earned, spent, saved, each
+          budget and the biggest categories.
         </li>
       </ul>
 
