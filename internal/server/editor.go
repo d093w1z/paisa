@@ -148,11 +148,7 @@ func SaveFile(db *gorm.DB, file LedgerFile) gin.H {
 	gitRepo := openGitRepo()
 
 	var perm os.FileMode = 0644
-	if err == nil {
-		if file.Operation == "create" {
-			return gin.H{"errors": errors, "saved": false, "message": "File already exists"}
-		}
-
+	if err == nil && file.Operation != "create" {
 		perm = fileStat.Mode().Perm()
 
 		if gitRepo == nil {
@@ -170,7 +166,14 @@ func SaveFile(db *gorm.DB, file LedgerFile) gin.H {
 		}
 	}
 
-	err = os.WriteFile(filePath, []byte(file.Content), perm)
+	if file.Operation == "create" {
+		err = createLedgerFile(filePath, file.Content, perm)
+		if os.IsExist(err) {
+			return gin.H{"errors": errors, "saved": false, "message": "File already exists"}
+		}
+	} else {
+		err = os.WriteFile(filePath, []byte(file.Content), perm)
+	}
 	if err != nil {
 		log.Warn(err)
 		return gin.H{"errors": errors, "saved": false, "message": "Failed to write file"}
@@ -193,6 +196,19 @@ func SaveFile(db *gorm.DB, file LedgerFile) gin.H {
 	Sync(db, SyncRequest{Journal: true})
 
 	return gin.H{"errors": errors, "saved": true, "file": readLedgerFileWithVersions(dir, filePath, gitRepo != nil)}
+}
+
+func createLedgerFile(path, content string, perm os.FileMode) error {
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, perm)
+	if err != nil {
+		return err
+	}
+	_, writeErr := file.WriteString(content)
+	closeErr := file.Close()
+	if writeErr != nil {
+		return writeErr
+	}
+	return closeErr
 }
 
 func ValidateFile(file LedgerFile) gin.H {

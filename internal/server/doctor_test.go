@@ -17,7 +17,9 @@ doctor_ignore:
   - issue: Negative Balance
     account: Assets:Transfers:CardPayments
 `), ""))
-	t.Cleanup(func() { require.NoError(t, config.LoadConfig([]byte("journal_path: main.ledger\ndb_path: paisa.db\n"), "")) })
+	t.Cleanup(func() {
+		require.NoError(t, config.LoadConfig([]byte("journal_path: main.ledger\ndb_path: paisa.db\n"), ""))
+	})
 
 	require.True(t, ignored("Debit Entry", "Expenses:Food:Delivery"))
 	require.False(t, ignored("Credit Entry", "Expenses:Food:Delivery"))
