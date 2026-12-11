@@ -121,8 +121,8 @@
         </li>
         <li>
           Credit cards (statement day, due day) are in
-          <a href="/more/config">More → Configuration</a> → Credit Cards; the digest reminds you of bills
-          due.
+          <a href="/more/config">More → Configuration</a> → Credit Cards; the phone reminds you of a
+          bill 3 days before it's due and on the day, and the digest lists the week's bills.
         </li>
       </ul>
 
