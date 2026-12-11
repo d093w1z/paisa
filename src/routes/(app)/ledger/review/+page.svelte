@@ -326,6 +326,27 @@
     await load();
   }
 
+  // The monthly payslip PDF: PF, professional tax and TDS go onto that month's salary credit.
+  let payslipInput: HTMLInputElement;
+  async function uploadPayslip(e: Event) {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    const body = new FormData();
+    body.append("file", file);
+    const res = await ajax("/api/writer/payslip", { method: "POST", body });
+    if (failed(res)) return notify(res.error, false);
+    notify(
+      res.status === "waiting"
+        ? "Payslip saved; it's booked when the salary credit arrives (Retry in the queue)"
+        : res.status === "applied"
+          ? `Payslip booked: gross ₹${res.gross}, net ₹${res.net}`
+          : "This payslip is already booked"
+    );
+    await load();
+  }
+
   async function unknownAccount(item: ReviewItem, action: "retry" | "void") {
     const res = await post("/api/writer/review/:id", { [action]: true }, item.id);
     if (failed(res)) return notify(res.error, false);
@@ -602,6 +623,18 @@
               >All pending in Bulk Edit</a
             >
           </li>
+          <li>
+            <input
+              type="file"
+              accept="application/pdf,.pdf"
+              hidden
+              bind:this={payslipInput}
+              on:change={uploadPayslip}
+            />
+            <a href="#payslip" on:click|preventDefault={() => payslipInput.click()}
+              >Upload payslip</a
+            >
+          </li>
         </ul>
       </div>
     {/if}
@@ -869,6 +902,20 @@
                     <td>
                       <button class="button is-small is-link" on:click={() => addAccount(item)}
                         >Save &amp; import</button
+                      >
+                      <button
+                        class="button is-small is-danger is-light"
+                        on:click={() => unknownAccount(item, "void")}>Dismiss</button
+                      >
+                    </td>
+                  {:else if item.reason === "payslip"}
+                    <td colspan="3" class="full">
+                      Payslip waiting for its salary credit of ₹{item.amount}. Retry once the credit
+                      is in the ledger (from the SMS or the statement).
+                    </td>
+                    <td>
+                      <button class="button is-small" on:click={() => unknownAccount(item, "retry")}
+                        >Retry</button
                       >
                       <button
                         class="button is-small is-danger is-light"
