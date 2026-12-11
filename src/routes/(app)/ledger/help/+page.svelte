@@ -113,7 +113,8 @@
       <ul>
         <li>
           <a href="/expense/budget">Budget</a> → <b>Set a budget</b>: a monthly amount per category.
-          The Sunday digest warns at 80% and 100%.
+          Each spend's phone notification shows how much of it is used this month, and pops up when
+          a spend crosses 80% or 100%.
         </li>
         <li>
           <a href="/more/goals">More → Goals</a>: savings goals (e.g. an emergency fund); their
