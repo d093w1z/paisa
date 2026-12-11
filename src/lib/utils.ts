@@ -644,7 +644,8 @@ export interface ReviewItem {
   status: string | null;
   raw: string | null;
   suggestions?: string[];
-  account_key?: string; // unknown_account: the alert's BANK-last4
+  account_key?: string;
+  sender_id?: string; // unknown_sender: the SMS sender ID (HDFCBK) to add as a bank or ignore // unknown_account: the alert's BANK-last4
 }
 
 export interface WriterTxn {
@@ -1033,6 +1034,10 @@ export function ajax(
   route: "/api/writer/settings/accounts",
   options?: RequestOptions
 ): Promise<{ accounts: Record<string, string> } | WriterError>;
+export function ajax(
+  route: "/api/writer/settings/senders",
+  options?: RequestOptions
+): Promise<{ senders: { banks: string[]; ignore: string[] } } | WriterError>;
 export function ajax(
   route: "/api/writer/accounts",
   options?: RequestOptions
