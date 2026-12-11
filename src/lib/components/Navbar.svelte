@@ -111,6 +111,7 @@
         { label: "Editor", href: "/editor", help: "editor", disablePreload: true },
         { label: "Review", href: "/review" },
         { label: "Rules", href: "/rules" },
+        { label: "Help", href: "/help" },
         { label: "Transactions", href: "/transaction", help: "bulk-edit" },
         { label: "Postings", href: "/posting" },
         { label: "Price", href: "/price" }
