@@ -9,6 +9,7 @@ on:
 
 jobs:
   linux-app-binary:
+    if: github.repository == 'ananthakumaran/paisa'  # fork: only the Docker image is built
     runs-on: ubuntu-22.04
     steps:
     - uses: actions/checkout@v2.4.0

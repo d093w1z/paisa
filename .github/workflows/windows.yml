@@ -9,6 +9,7 @@ on:
 
 jobs:
   windows-binary:
+    if: github.repository == 'ananthakumaran/paisa'  # fork: only the Docker image is built
     runs-on: windows-2022
     steps:
     - uses: actions/checkout@v2.4.0

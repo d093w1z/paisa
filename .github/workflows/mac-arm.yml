@@ -9,6 +9,7 @@ on:
 
 jobs:
   mac-binary:
+    if: github.repository == 'ananthakumaran/paisa'  # fork: only the Docker image is built
     runs-on: macos-15
     steps:
     - uses: actions/checkout@v2.4.0
