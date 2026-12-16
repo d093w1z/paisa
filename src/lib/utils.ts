@@ -1043,6 +1043,19 @@ export function ajax(
   options?: RequestOptions
 ): Promise<string[] | WriterError>;
 export function ajax(
+  route: "/api/writer/statement",
+  options?: RequestOptions
+): Promise<
+  | {
+      status: "imported" | "already_imported" | "duplicate" | "no_charges";
+      bank: string;
+      created?: number;
+      matched?: number;
+      queued_for_review?: number;
+    }
+  | WriterError
+>;
+export function ajax(
   route: "/api/writer/payslip",
   options?: RequestOptions
 ): Promise<

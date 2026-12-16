@@ -347,6 +347,29 @@
     await load();
   }
 
+  // A statement PDF downloaded by hand: the writer finds out whose it is.
+  let statementInput: HTMLInputElement;
+  async function uploadStatement(e: Event) {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    const body = new FormData();
+    body.append("file", file);
+    const res = await ajax("/api/writer/statement", { method: "POST", body });
+    if (failed(res)) {
+      notify(`Not imported: ${res.error}`, false);
+    } else if (res.status === "imported") {
+      notify(
+        `${res.bank} statement imported: ${res.created ?? 0} new, ${res.matched ?? 0} confirmed, ` +
+          `${res.queued_for_review ?? 0} to review`
+      );
+    } else {
+      notify(`This ${res.bank} statement is already imported`);
+    }
+    await load(); // one that doesn't fit the ledger now waits in the queue
+  }
+
   // An SMS about money from a sender that isn't a listed bank: list it as a bank (and read its
   // messages again) or as not a bank (and drop them). Every waiting message from it is handled.
   async function sender(item: ReviewItem, bank: boolean) {
@@ -662,6 +685,18 @@
             />
             <a href="#payslip" on:click|preventDefault={() => payslipInput.click()}
               >Upload payslip</a
+            >
+          </li>
+          <li>
+            <input
+              type="file"
+              accept="application/pdf,.pdf"
+              hidden
+              bind:this={statementInput}
+              on:change={uploadStatement}
+            />
+            <a href="#statement" on:click|preventDefault={() => statementInput.click()}
+              >Upload statement</a
             >
           </li>
         </ul>
