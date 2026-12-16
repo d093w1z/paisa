@@ -951,6 +951,20 @@
                         on:click={() => unknownAccount(item, "void")}>Dismiss</button
                       >
                     </td>
+                  {:else if item.reason === "statement"}
+                    <td colspan="3" class="full">
+                      <b>{item.payee}</b> doesn't fit the ledger, so nothing from it was imported. Fix
+                      the cause (often a missing or changed entry), then Retry.
+                    </td>
+                    <td>
+                      <button class="button is-small" on:click={() => unknownAccount(item, "retry")}
+                        >Retry</button
+                      >
+                      <button
+                        class="button is-small is-danger is-light"
+                        on:click={() => unknownAccount(item, "void")}>Dismiss</button
+                      >
+                    </td>
                   {:else if item.reason === "parse_failed" || item.reason === "unknown_sender"}
                     <td colspan="3" class="full">
                       {#if item.reason === "unknown_sender"}
