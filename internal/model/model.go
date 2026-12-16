@@ -3,6 +3,7 @@ package model
 import (
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/ananthakumaran/paisa/internal/config"
 	"github.com/ananthakumaran/paisa/internal/ledger"
@@ -32,7 +33,14 @@ func AutoMigrate(db *gorm.DB) {
 	db.AutoMigrate(&cache.Cache{})
 }
 
+// journalSync keeps journal syncs one at a time: overlapping ones lock each other out of the database, and an
+// older read of the journal could replace a newer one.
+var journalSync sync.Mutex
+
 func SyncJournal(db *gorm.DB) (string, error) {
+	journalSync.Lock()
+	defer journalSync.Unlock()
+
 	AutoMigrate(db)
 	log.Info("Syncing transactions from journal")
 
