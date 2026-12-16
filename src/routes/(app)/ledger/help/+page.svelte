@@ -84,7 +84,9 @@
         </li>
         <li>
           <b>Statements</b> arrive by email and are imported every morning on their own. They confirm
-          the SMS entries and add anything the SMS missed.
+          the SMS entries and add anything the SMS missed. One whose balance doesn't match the
+          ledger waits in <a href="/ledger/review">Review</a> with the reason: fix it, then press
+          <b>Retry</b>.
         </li>
         <li>
           <b>Sunday digest</b>: a weekly summary on the phone (spending against budget, card bills
