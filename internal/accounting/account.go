@@ -1,27 +1,22 @@
 package accounting
 
 import (
-	"sync"
-
 	"github.com/ananthakumaran/paisa/internal/model/posting"
+	"github.com/ananthakumaran/paisa/internal/utils"
 	"golang.org/x/exp/slices"
 	"gorm.io/gorm"
 )
 
-type accountCache struct {
-	sync.Once
-	accounts []string
-}
+var acache utils.Lazy[[]string]
 
-var acache accountCache
-
-func loadAccountCache(db *gorm.DB) {
-	db.Model(&posting.Posting{}).Distinct().Pluck("Account", &acache.accounts)
+func loadAccountCache(db *gorm.DB) []string {
+	var accounts []string
+	db.Model(&posting.Posting{}).Distinct().Pluck("Account", &accounts)
+	return accounts
 }
 
 func AllAccounts(db *gorm.DB) []string {
-	acache.Do(func() { loadAccountCache(db) })
-	return acache.accounts
+	return acache.Get(func() []string { return loadAccountCache(db) })
 }
 
 func IsLeafAccount(db *gorm.DB, account string) bool {
@@ -29,5 +24,5 @@ func IsLeafAccount(db *gorm.DB, account string) bool {
 }
 
 func ClearCache() {
-	acache = accountCache{}
+	acache.Clear()
 }

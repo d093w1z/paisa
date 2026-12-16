@@ -2,7 +2,6 @@ package service
 
 import (
 	"sort"
-	"sync"
 	"time"
 
 	"github.com/ananthakumaran/paisa/internal/config"
@@ -17,28 +16,29 @@ import (
 )
 
 type priceCache struct {
-	sync.Once
 	pricesTree        map[string]*btree.BTree
 	postingPricesTree map[string]*btree.BTree
 }
 
-var pcache priceCache
+var pcache utils.Lazy[priceCache]
 
-func loadPriceCache(db *gorm.DB) {
+func loadPriceCache(db *gorm.DB) priceCache {
 	var prices []price.Price
 	result := db.Where("commodity_type != ?", config.Unknown).Find(&prices)
 	if result.Error != nil {
 		log.Fatal(result.Error)
 	}
-	pcache.pricesTree = make(map[string]*btree.BTree)
-	pcache.postingPricesTree = make(map[string]*btree.BTree)
+	cache := priceCache{
+		pricesTree:        make(map[string]*btree.BTree),
+		postingPricesTree: make(map[string]*btree.BTree),
+	}
 
 	for _, price := range prices {
-		if pcache.pricesTree[price.CommodityName] == nil {
-			pcache.pricesTree[price.CommodityName] = btree.New(2)
+		if cache.pricesTree[price.CommodityName] == nil {
+			cache.pricesTree[price.CommodityName] = btree.New(2)
 		}
 
-		pcache.pricesTree[price.CommodityName].ReplaceOrInsert(price)
+		cache.pricesTree[price.CommodityName].ReplaceOrInsert(price)
 	}
 
 	var postings []posting.Posting
@@ -58,23 +58,25 @@ func loadPriceCache(db *gorm.DB) {
 			for _, price := range prices {
 				postingPricesTree.ReplaceOrInsert(price)
 			}
-			pcache.postingPricesTree[commodityName] = postingPricesTree
+			cache.postingPricesTree[commodityName] = postingPricesTree
 
-			if pcache.pricesTree[commodityName] == nil {
-				pcache.pricesTree[commodityName] = postingPricesTree
+			if cache.pricesTree[commodityName] == nil {
+				cache.pricesTree[commodityName] = postingPricesTree
 			}
 		}
 	}
+
+	return cache
 }
 
 func ClearPriceCache() {
-	pcache = priceCache{}
+	pcache.Clear()
 }
 
 func GetUnitPrice(db *gorm.DB, commodity string, date time.Time) price.Price {
-	pcache.Do(func() { loadPriceCache(db) })
+	cache := pcache.Get(func() priceCache { return loadPriceCache(db) })
 
-	pt := pcache.pricesTree[commodity]
+	pt := cache.pricesTree[commodity]
 	if pt == nil {
 		log.Fatal("Price not found ", commodity)
 	}
@@ -84,7 +86,7 @@ func GetUnitPrice(db *gorm.DB, commodity string, date time.Time) price.Price {
 		return pc
 	}
 
-	pt = pcache.postingPricesTree[commodity]
+	pt = cache.postingPricesTree[commodity]
 	if pt == nil {
 		log.Fatal("Price not found ", commodity)
 	}
@@ -93,10 +95,10 @@ func GetUnitPrice(db *gorm.DB, commodity string, date time.Time) price.Price {
 }
 
 func GetAllPrices(db *gorm.DB, commodity string) []price.Price {
-	pcache.Do(func() { loadPriceCache(db) })
+	cache := pcache.Get(func() priceCache { return loadPriceCache(db) })
 
 	pmap := make(map[string]price.Price)
-	for _, pt := range []*btree.BTree{pcache.postingPricesTree[commodity], pcache.pricesTree[commodity]} {
+	for _, pt := range []*btree.BTree{cache.postingPricesTree[commodity], cache.pricesTree[commodity]} {
 		if pt == nil {
 			continue
 		}

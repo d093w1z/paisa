@@ -1,11 +1,11 @@
 package transaction
 
 import (
-	"sync"
 	"time"
 
 	"github.com/ananthakumaran/paisa/internal/model/posting"
 	"github.com/ananthakumaran/paisa/internal/query"
+	"github.com/ananthakumaran/paisa/internal/utils"
 	"github.com/samber/lo"
 	"gorm.io/gorm"
 )
@@ -23,30 +23,25 @@ type Transaction struct {
 	Note         string            `json:"note"`
 }
 
-type transactionCache struct {
-	sync.Once
-	transactions map[string]Transaction
-}
+var tcache utils.Lazy[map[string]Transaction]
 
-var tcache transactionCache
-
-func loadTransactionCache(db *gorm.DB) {
+func loadTransactionCache(db *gorm.DB) map[string]Transaction {
 	postings := query.Init(db).All()
-	tcache.transactions = make(map[string]Transaction)
+	transactions := make(map[string]Transaction)
 
 	for _, t := range Build(postings) {
-		tcache.transactions[t.ID] = t
+		transactions[t.ID] = t
 	}
+	return transactions
 }
 
 func GetById(db *gorm.DB, id string) (Transaction, bool) {
-	tcache.Do(func() { loadTransactionCache(db) })
-	t, found := tcache.transactions[id]
+	t, found := tcache.Get(func() map[string]Transaction { return loadTransactionCache(db) })[id]
 	return t, found
 }
 
 func ClearCache() {
-	tcache = transactionCache{}
+	tcache.Clear()
 }
 
 func Build(postings []posting.Posting) []Transaction {

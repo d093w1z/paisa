@@ -4,12 +4,12 @@ import (
 	"fmt"
 	"math"
 	"regexp"
-	"sync"
 
 	"strings"
 
 	"github.com/ananthakumaran/paisa/internal/model/posting"
 	"github.com/ananthakumaran/paisa/internal/query"
+	"github.com/ananthakumaran/paisa/internal/utils"
 	"github.com/gin-gonic/gin"
 	"github.com/samber/lo"
 	"gorm.io/gorm"
@@ -21,27 +21,26 @@ type index struct {
 }
 
 type tfidfCache struct {
-	sync.Once
 	vector map[string]map[string]float64
 	index  index
 }
 
-var cache tfidfCache
+var cache utils.Lazy[tfidfCache]
 
-func loadVectorCache(db *gorm.DB) {
+func loadVectorCache(db *gorm.DB) tfidfCache {
 	postings := query.Init(db).All()
 	idx := buldIndex(postings)
 
-	cache.index = idx
-	cache.vector = make(map[string]map[string]float64)
+	vector := make(map[string]map[string]float64)
 
 	for account := range idx.Docs {
-		cache.vector[account] = tfidf(account, idx)
+		vector[account] = tfidf(account, idx)
 	}
+	return tfidfCache{vector: vector, index: idx}
 }
 
 func ClearCache() {
-	cache = tfidfCache{}
+	cache.Clear()
 }
 
 func buldIndex(postings []posting.Posting) index {
@@ -85,8 +84,6 @@ func tokenize(s string) []string {
 }
 
 func GetTfIdf(db *gorm.DB) gin.H {
-	cache.Do(func() {
-		loadVectorCache(db)
-	})
-	return gin.H{"tf_idf": cache.vector, "index": cache.index}
+	c := cache.Get(func() tfidfCache { return loadVectorCache(db) })
+	return gin.H{"tf_idf": c.vector, "index": c.index}
 }
