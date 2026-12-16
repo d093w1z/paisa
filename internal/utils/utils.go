@@ -277,7 +277,8 @@ func UnQuote(str string) string {
 }
 
 func OpenDB() (*gorm.DB, error) {
-	db, err := gorm.Open(sqlite.Open(config.GetDBPath()), &gorm.Config{Logger: gorm_logrus.New()})
+	// a journal sync can hold the write lock longer than the driver's default 5s; a failed write stops Paisa
+	db, err := gorm.Open(sqlite.Open(config.GetDBPath()+"?_busy_timeout=60000"), &gorm.Config{Logger: gorm_logrus.New()})
 	return db, err
 }
 
