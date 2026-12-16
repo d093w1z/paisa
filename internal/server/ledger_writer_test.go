@@ -52,11 +52,11 @@ func TestLedgerWriterProxy(t *testing.T) {
 	require.Equal(t, 200, do("GET", "/api/writer/txns?q=zomato").StatusCode)
 	require.Equal(t, "q=zomato", got.URL.RawQuery)
 	for _, c := range [][2]string{{"GET", "/api/writer/settings/rules"}, {"PUT", "/api/writer/settings/rules"},
-		{"POST", "/api/writer/settings/rules/test"}, {"GET", "/api/writer/settings/accounts"}, {"PUT", "/api/writer/settings/accounts"}, {"POST", "/api/writer/payslip"}, {"GET", "/api/writer/settings/senders"}, {"PUT", "/api/writer/settings/senders"}} {
+		{"POST", "/api/writer/settings/rules/test"}, {"GET", "/api/writer/settings/accounts"}, {"PUT", "/api/writer/settings/accounts"}, {"POST", "/api/writer/payslip"}, {"POST", "/api/writer/statement"}, {"GET", "/api/writer/settings/senders"}, {"PUT", "/api/writer/settings/senders"}} {
 		require.Equal(t, 200, do(c[0], c[1]).StatusCode, c)
 	}
 
-	for _, c := range [][2]string{{"POST", "/api/writer/txn"}, {"POST", "/api/writer/statement"},
+	for _, c := range [][2]string{{"POST", "/api/writer/txn"}, {"GET", "/api/writer/statement"},
 		{"GET", "/api/writer/health"}, {"POST", "/api/writer/txns"}, {"DELETE", "/api/writer/review/1"}, {"POST", "/api/writer/review/1/../../txn"},
 		{"POST", "/api/writer/review/batchx"}, {"DELETE", "/api/writer/settings/rules"}, {"PUT", "/api/writer/settings/passwords"}} {
 		require.Equal(t, 404, do(c[0], c[1]).StatusCode, c)
