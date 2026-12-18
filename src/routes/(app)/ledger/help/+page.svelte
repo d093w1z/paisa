@@ -88,7 +88,9 @@
           the ledger waits in <a href="/ledger/review">Review</a> with the reason: fix it, then
           press
           <b>Retry</b>. If one never arrives by email, download the PDF and use
-          <b>Review → Upload statement</b>; it works out which bank it is from.
+          <b>Review → Upload statement</b>; it works out which bank it is from. A statement whose
+          password isn't saved yet (a new card, a changed format) waits in Review with a box for the
+          password; type it once and it is kept for next month.
         </li>
         <li>
           <b>Sunday digest</b>: a weekly summary on the phone (spending against budget, card bills
