@@ -341,8 +341,8 @@
       res.status === "waiting"
         ? "Payslip saved; it's booked when the salary credit arrives (Retry in the queue)"
         : res.status === "applied"
-          ? `Payslip booked: gross ₹${res.gross}, net ₹${res.net}`
-          : "This payslip is already booked"
+        ? `Payslip booked: gross ₹${res.gross}, net ₹${res.net}`
+        : "This payslip is already booked"
     );
     await load();
   }
@@ -395,6 +395,24 @@
       bank
         ? `${id} is a bank now` + (unread ? `; ${unread} message(s) need entering by hand` : "")
         : `${id} won't be asked about again`
+    );
+    await load();
+  }
+
+  // A statement PDF no saved password opens: its password, typed here, is checked against the PDF and saved
+  // for next month (in the writer's config, never in the ledger folder).
+  let statementPassword: Record<number, string> = {};
+  async function openStatement(item: ReviewItem) {
+    const password = statementPassword[item.id];
+    if (!password) return notify("Type the PDF's password first", false);
+    const res = await post("/api/writer/review/:id", { password }, item.id);
+    if (failed(res)) return notify(res.error, false);
+    delete statementPassword[item.id];
+    const r = res.retried ?? {};
+    notify(
+      r.status === "imported"
+        ? `${r.bank ?? "Statement"} imported: ${r.created ?? 0} new, ${r.matched ?? 0} confirmed`
+        : "Password saved; this statement was already imported"
     );
     await load();
   }
@@ -980,6 +998,29 @@
                     <td>
                       <button class="button is-small" on:click={() => unknownAccount(item, "retry")}
                         >Retry</button
+                      >
+                      <button
+                        class="button is-small is-danger is-light"
+                        on:click={() => unknownAccount(item, "void")}>Dismiss</button
+                      >
+                    </td>
+                  {:else if item.reason === "statement" && item.need === "password"}
+                    <td colspan="3" class="full">
+                      <b>{item.payee}</b> is locked, and none of the saved passwords opens it. Type
+                      its password (the bank's email or website says how it's made); it is kept for
+                      next month.
+                      <input
+                        class="input is-small mt-1"
+                        type="password"
+                        autocomplete="off"
+                        placeholder="PDF password"
+                        bind:value={statementPassword[item.id]}
+                        on:keydown={(e) => e.key === "Enter" && openStatement(item)}
+                      />
+                    </td>
+                    <td>
+                      <button class="button is-small is-link" on:click={() => openStatement(item)}
+                        >Open &amp; import</button
                       >
                       <button
                         class="button is-small is-danger is-light"

@@ -645,6 +645,7 @@ export interface ReviewItem {
   raw: string | null;
   suggestions?: string[];
   account_key?: string;
+  need?: string | null; // statement: "password" when no saved password opens the PDF
   sender_id?: string; // unknown_sender: the SMS sender ID (HDFCBK) to add as a bank or ignore // unknown_account: the alert's BANK-last4
 }
 
