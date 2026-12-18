@@ -341,8 +341,8 @@
       res.status === "waiting"
         ? "Payslip saved; it's booked when the salary credit arrives (Retry in the queue)"
         : res.status === "applied"
-        ? `Payslip booked: gross ₹${res.gross}, net ₹${res.net}`
-        : "This payslip is already booked"
+          ? `Payslip booked: gross ₹${res.gross}, net ₹${res.net}`
+          : "This payslip is already booked"
     );
     await load();
   }
@@ -408,9 +408,9 @@
     const res = await post("/api/writer/review/:id", { password }, item.id);
     if (failed(res)) return notify(res.error, false);
     delete statementPassword[item.id];
-    const r = res.retried ?? {};
+    const r = res.retried;
     notify(
-      r.status === "imported"
+      r?.status === "imported"
         ? `${r.bank ?? "Statement"} imported: ${r.created ?? 0} new, ${r.matched ?? 0} confirmed`
         : "Password saved; this statement was already imported"
     );
