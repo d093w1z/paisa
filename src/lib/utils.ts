@@ -684,7 +684,13 @@ export type ReviewResult = {
   rules?: object[];
   recategorized?: number[];
   voided?: boolean;
-  retried?: { status: string; txn_id?: number | null };
+  retried?: {
+    status: string;
+    txn_id?: number | null;
+    bank?: string; // a statement retried with its password
+    created?: number;
+    matched?: number;
+  };
 };
 
 type RequestOptions = RequestInit & {
