@@ -15,6 +15,7 @@
   export let people: string[] = [];
   export let by: SplitBy = "equal";
   export let shares: Share[] = [];
+  export let ok = false; // the shares add up (also given to the default slot)
 
   const SPLIT_KEYS = Object.keys(SPLIT_BY) as SplitBy[];
   let newPerson = "";
@@ -22,6 +23,7 @@
   $: hasMe = shares.some((s) => s.name === "me");
   $: sum = _.sumBy(shares, (s) => Number(s.value) || 0);
   $: preview = allocate(total, by, shares);
+  $: ok = !!preview;
   $: exactRest = total - Math.round(sum * 100);
   $: status =
     by === "equal"
@@ -143,7 +145,7 @@
 </div>
 <div class="split-foot">
   <span class:has-text-danger={!preview} class:has-text-grey={!!preview}>{status}</span>
-  <slot ok={!!preview} />
+  <slot {ok} />
 </div>
 
 <style>

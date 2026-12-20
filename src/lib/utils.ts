@@ -601,14 +601,6 @@ export interface PaidByResult {
   shares: Record<string, string>;
 }
 
-export interface SplitResult {
-  split: true;
-  txn_id: number;
-  payee: string;
-  amount: string;
-  shares: Record<string, string>;
-}
-
 export interface ReviewStats {
   count: number;
   payees: number;
@@ -660,6 +652,18 @@ export interface WriterTxn {
   raw: string | null;
   status: string;
   shares?: Record<string, string>; // an existing split: {account: amount}
+  suggestions?: string[]; // only when asked for by id
+}
+
+export interface EditResult {
+  txn_id: number;
+  payee: string;
+  date: string;
+  amount: string;
+  account: string;
+  shares: Record<string, string>;
+  rule: WriterRule | null;
+  others: number; // the payee's other open items, categorized by the learned rule
 }
 
 export type WriterError = { error: string };
@@ -1014,10 +1018,10 @@ export function ajax(
   params?: Record<string, string>
 ): Promise<WriterTxn[] | WriterError>;
 export function ajax(
-  route: "/api/writer/txns/:id/split",
+  route: "/api/writer/txns/:id/edit",
   options?: RequestOptions,
   params?: Record<string, string>
-): Promise<SplitResult | WriterError>;
+): Promise<EditResult | WriterError>;
 export function ajax(
   route: "/api/writer/txns/:id/void",
   options?: RequestOptions,
