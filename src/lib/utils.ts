@@ -655,6 +655,15 @@ export interface WriterTxn {
   suggestions?: string[]; // only when asked for by id
 }
 
+export interface CashResult {
+  txn_id: number;
+  payee: string;
+  amount: string;
+  account: string;
+  shares: Record<string, string>;
+  budget: { text: string; level: number | null } | null;
+}
+
 export interface EditResult {
   txn_id: number;
   payee: string;
@@ -1027,6 +1036,10 @@ export function ajax(
   options?: RequestOptions,
   params?: Record<string, string>
 ): Promise<{ voided: true; txn_id: number; resolved: number[] } | WriterError>;
+export function ajax(
+  route: "/api/writer/txns/cash",
+  options?: RequestOptions
+): Promise<CashResult | WriterError>;
 export function ajax(
   route: "/api/writer/txns/paid-by",
   options?: RequestOptions

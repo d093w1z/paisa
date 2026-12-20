@@ -69,11 +69,21 @@
         </li>
       </ul>
 
-      <h2 class="title is-5">Someone else paid</h2>
-      <p>
-        On the Review page, <b>Someone else paid</b>: enter the bill and who paid. Only your share
-        is recorded, as money you owe them. Paying them back later clears it.
-      </p>
+      <h2 class="title is-5">Cash, and bills someone else paid</h2>
+      <p>The bank can't report these. On the Review page, press <b>Add a payment</b>:</p>
+      <ul>
+        <li>
+          <b>I paid cash</b>: the amount, what it was, a category. Tick <b>Split</b> if it was shared.
+        </li>
+        <li>
+          <b>I got cash</b>: pick the person who gave it, and it settles what they owe you. For
+          anything else (a gift, something you sold), pick a category.
+        </li>
+        <li>
+          <b>Someone else paid</b>: enter the bill and who paid. Only your share is recorded, as
+          money you owe them. Paying them back later clears it.
+        </li>
+      </ul>
 
       <h2 class="title is-5">Every month</h2>
       <ul>
