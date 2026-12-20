@@ -90,8 +90,8 @@
         <li>
           <b>Payslip.</b> Forward the payslip email from the office to Gmail with "payslip" in the
           subject; it is read the next morning. Or download the PDF and use
-          <a href="/ledger/review">Review → Upload payslip</a>. Your salary then shows the full
-          amount before PF and tax.
+          <a href="/ledger/review">Review → Upload PDF</a>. Your salary then shows the full amount
+          before PF and tax.
         </li>
         <li>
           <b>Statements</b> arrive by email and are imported every morning on their own. They
@@ -99,8 +99,8 @@
           the ledger waits in <a href="/ledger/review">Review</a> with the reason: fix it, then
           press
           <b>Retry</b>. If one never arrives by email, download the PDF and use
-          <b>Review → Upload statement</b>; it works out which bank it is from. A statement whose
-          password isn't saved yet (a new card, a changed format) waits in Review with a box for the
+          <b>Review → Upload PDF</b>; it works out which bank it is from. A statement whose password
+          isn't saved yet (a new card, a changed format) waits in Review with a box for the
           password; type it once and it is kept for next month.
         </li>
         <li>
