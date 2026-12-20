@@ -9,7 +9,7 @@
     type ReviewList,
     type ReviewStats,
     type ReviewResult,
-    type SplitResult,
+    type EditResult,
     type WriterError,
     type WriterTxn
   } from "$lib/utils";
@@ -18,6 +18,7 @@
   import { onMount, tick } from "svelte";
   import CategorySelect from "$lib/components/CategorySelect.svelte";
   import SplitShares, { type Share, type SplitBy } from "$lib/components/SplitShares.svelte";
+  import TxnEditor, { RECV, mineOf, shortName } from "$lib/components/TxnEditor.svelte";
   import dayjs from "dayjs";
 
   const CATEGORY_ROOTS = [
@@ -48,7 +49,14 @@
   let error = "";
   let saving: Record<string, boolean> = {};
   let filter = "";
-  let statsOpen = false; // phones show out / in / net until asked for more
+
+  const REASONS: Record<string, string> = {
+    unknown_account: "New card or account",
+    unknown_sender: "New sender",
+    parse_failed: "Message not understood",
+    payslip: "Payslip waiting",
+    statement: "Statement not imported"
+  };
 
   function failed<T>(res: T | WriterError): res is WriterError {
     return !!res && typeof res === "object" && "error" in res;
@@ -72,35 +80,43 @@
     ({ items, stats } = all as ReviewList<ReviewItem>);
     accounts = accts;
     categories = accounts.filter((a) => CATEGORY_ROOTS.some((r) => a.startsWith(r)));
+    // a reload keeps what was typed or ticked on the rows that are still here
+    const typed = _.keyBy([...rows, ...txnRows], rowId);
+    const keep = (r: Row): Row => ({
+      ...r,
+      ..._.pick(typed[rowId(r)], ["name", "category", "learn", "open"])
+    });
     const byPayee = _.groupBy(items, (i) => (i.payee_raw || "").toLowerCase());
     rows = groups.items.map((g) => {
       const its = byPayee[(g.payee_raw || "").toLowerCase()] || [];
       const date = _.max(its.map((i) => i.date)) || "";
-      return {
+      return keep({
         ...g,
         name: its[0]?.payee || g.payee_raw,
         category: "",
         learn: true,
-        open: false,
+        open: g.reason !== "uncategorized", // its question and buttons are inside
         date
-      };
+      });
     });
-    txnRows = items.map((i) => ({
-      payee_raw: i.payee_raw,
-      id: i.id,
-      count: 1,
-      total: i.amount || "0",
-      reason: i.reason,
-      ids: [i.id],
-      accounts: [i.account],
-      name: i.payee || i.payee_raw,
-      category: "",
-      learn: false,
-      open: false,
-      single: true,
-      date: i.date,
-      suggestions: i.suggestions
-    }));
+    txnRows = items.map((i) =>
+      keep({
+        payee_raw: i.payee_raw,
+        id: i.id,
+        count: 1,
+        total: i.amount || "0",
+        reason: i.reason,
+        ids: [i.id],
+        accounts: [i.account],
+        name: i.payee || i.payee_raw,
+        category: "",
+        learn: false,
+        open: i.reason !== "uncategorized",
+        single: true,
+        date: i.date,
+        suggestions: i.suggestions
+      })
+    );
   }
 
   // View and sort live in the browser only (per viewer); the queue itself comes from the writer.
@@ -142,6 +158,7 @@
   }
 
   const keyOf = (r: Row) => (r.single ? `#${r.id}` : r.payee_raw);
+  const rowId = (r: Row) => r.reason + keyOf(r);
 
   function confirmNew(account: string): boolean | null {
     if (accounts.includes(account)) return false;
@@ -175,22 +192,16 @@
     new_account?: boolean;
   };
 
-  // A group's entries: rows given their own category (expanded view) first, then the group category
-  // (if any) for the rest. The writer applies them in order, in one commit.
   function entriesFor(row: Row, account: string, learn: boolean): Entry[] {
     const payee = row.name.trim() || undefined;
-    if (row.single)
-      return account.trim()
-        ? [{ id: row.id, account: account.trim(), payee, make_rule: learn }]
-        : [];
-    const own: Entry[] = itemsOf(row)
-      .filter((i) => i.reason === "uncategorized" && (itemCategory[i.id] || "").trim())
-      .map((i) => ({ id: i.id, account: itemCategory[i.id].trim(), payee }));
     account = account.trim();
-    return account ? [...own, { payee_raw: row.payee_raw, account, payee, make_rule: learn }] : own;
+    if (!account) return [];
+    const which = row.single ? { id: row.id } : { payee_raw: row.payee_raw };
+    return [{ ...which, account, payee, make_rule: learn }];
   }
 
-  async function runBatch(entries: Entry[], busy: string[]) {
+  async function runBatch(entries: Entry[], from: Row[]) {
+    const busy = from.map(keyOf);
     if (entries.length === 0) return notify("Pick a category first", false);
     const isNew: Record<string, boolean> = {};
     for (const a of _.uniq(entries.map((e) => e.account))) {
@@ -209,7 +220,16 @@
       if (failed(res)) return notify(`Nothing saved: ${res.error}`, false);
       const rules = res.rules?.length ? `, ${res.rules.length} rule(s) learned` : "";
       notify(`${res.resolved.length} transactions categorized${rules}`);
-      entries.forEach((e) => e.id !== undefined && delete itemCategory[e.id]);
+      const ids = from.flatMap(itemsOf).map((i) => i.txn_id);
+      last =
+        from.length === 1
+          ? {
+              label: `${from[0].name} → ${shortName(entries[0].account)}`,
+              payee: from[0].payee_raw,
+              ids,
+              learn: entries[0].make_rule
+            }
+          : null;
       selected = {};
     } finally {
       busy.forEach((k) => (saving[k] = false));
@@ -217,7 +237,21 @@
     }
   }
 
-  const saveGroup = (row: Row) => runBatch(entriesFor(row, row.category, row.learn), [keyOf(row)]);
+  const saveGroup = (row: Row, account = row.category) =>
+    runBatch(entriesFor(row, account, row.learn), [row]);
+
+  // What was just saved, so a wrong tap is one tap away from its fix.
+  let last: { label: string; payee: string; ids: number[]; learn: boolean } | null = null;
+  async function changeLast() {
+    const l = last;
+    last = null;
+    if (l.ids.length === 1) return openEditor(l.ids[0], { learn: l.learn });
+    find = { q: l.payee, account: "", from: "", to: "" };
+    findLearn = l.learn;
+    await show("find");
+    await search();
+    l.ids.forEach((id) => (pick[id] = true));
+  }
 
   // Bulk: ticked groups get the bulk category, or their own category when the bulk one is empty.
   let selected: Record<string, boolean> = {};
@@ -232,23 +266,8 @@
       picked.flatMap((r) =>
         entriesFor(r, bulkCategory.trim() || r.category, bulkCategory.trim() ? bulkLearn : r.learn)
       ),
-      picked.map(keyOf)
+      picked
     );
-  }
-
-  async function saveItem(item: ReviewItem, account: string, row: Row) {
-    account = (account || "").trim();
-    if (!account) return notify("Pick a category first", false);
-    const isNew = confirmNew(account);
-    if (isNew === null) return;
-    const res = await post(
-      "/api/writer/review/:id",
-      { account, payee: row.name.trim() || undefined, new_account: isNew },
-      item.id
-    );
-    if (failed(res)) return notify(res.error, false);
-    notify(`${item.date} ${item.amount} → ${account}`);
-    await load();
   }
 
   // An alert from a card or account the writer doesn't know (a new or reissued card): say which ledger
@@ -431,8 +450,6 @@
           (i) => (i.payee_raw || "").toLowerCase() === (row.payee_raw || "").toLowerCase()
         );
 
-  let itemCategory: Record<number, string> = {};
-
   $: source = view === "txn" ? txnRows : rows;
   $: shown = _.orderBy(
     source.filter(
@@ -456,13 +473,13 @@
   }
   $: view, (selected = {}); // ticks don't carry between views
 
-  // Find & re-categorize: any transaction, categorized or not (a split keeps its shares; only yours moves).
+  // Find & edit: any transaction, categorized or not (a split keeps its shares; only yours moves).
   let find = { q: "", account: "", from: "", to: "" };
   let found: WriterTxn[] = [];
   let searched = false;
   let pick: Record<number, boolean> = {};
-  let newCategory: Record<number, string> = {};
   let findCategory = "";
+  let findLearn = false;
   let findPayee = "";
 
   async function search() {
@@ -476,121 +493,74 @@
     found = res;
     searched = true;
     pick = {};
-    newCategory = {};
   }
 
   async function recategorize() {
     const all = findCategory.trim();
-    const entries = found
-      .map((t) => ({ t, account: (newCategory[t.id] || "").trim() || (pick[t.id] ? all : "") }))
-      .filter((x) => x.account && x.account !== x.t.category);
-    if (entries.length === 0)
-      return notify("Tick rows and give a category (or type one per row)", false);
-    const isNew: Record<string, boolean> = {};
-    for (const a of _.uniq(entries.map((e) => e.account))) {
-      const n = confirmNew(a);
-      if (n === null) return;
-      isNew[a] = n;
-    }
+    if (!all) return notify("Pick the new category first", false);
+    const isNew = confirmNew(all);
+    if (isNew === null) return;
     const res = await ajax("/api/writer/review/batch", {
       method: "POST",
       body: JSON.stringify({
-        items: entries.map((e) => ({
-          txn_id: e.t.id,
-          account: e.account,
-          payee: findPayee.trim() || undefined,
-          new_account: isNew[e.account]
-        }))
+        items: found
+          .filter((t) => pick[t.id])
+          .map((t) => ({
+            txn_id: t.id,
+            account: all,
+            payee: findPayee.trim() || undefined,
+            make_rule: findLearn,
+            new_account: isNew
+          }))
       })
     });
     if (failed(res)) return notify(`Nothing saved: ${res.error}`, false);
     notify(`${res.recategorized?.length ?? 0} transactions re-categorized`);
+    findCategory = findPayee = "";
+    findLearn = false;
     await Promise.all([search(), load()]);
   }
 
-  // Split one transaction with people, like Splitwise. "me" is your share (it stays in the category);
-  // each person's share goes to Assets:Receivables:<Name>, which the writer declares when new.
-  // ledger-review#split=<txn id> (the phone notification's link) opens one transaction's split.
-  const RECV = "Assets:Receivables:";
-  let splitting: WriterTxn | null = null;
-  let splitBy: SplitBy = "equal";
-  let splitShares: Share[] = [];
-  let splitBusy = false;
+  // Edit one transaction in place (queue or Find): category, name, amount, date and split, one Save.
+  // ledger/review#split=<txn id> (the phone notification's link) opens one with the split showing.
+  let editing: { txn: WriterTxn; learn: boolean; split?: boolean } | null = null;
   $: people = accounts.filter((a) => a.startsWith(RECV)).map((a) => a.slice(RECV.length));
-  $: splitTotal = splitting ? Math.round(Math.abs(Number(splitting.amount)) * 100) : 0;
-  function openSplit(t: WriterTxn): void {
-    if (splitting?.id === t.id) {
-      splitting = null;
-      return;
-    }
-    splitting = t;
-    const have = Object.entries(t.shares || {});
-    if (have.length === 0) {
-      splitBy = "equal";
-      splitShares = [{ name: "me", value: "1" }];
-      return;
-    }
-    const mine = mineOf(t);
-    splitBy = "exact";
-    splitShares = [
-      ...(mine > 0 ? [{ name: "me", value: String(mine) }] : []),
-      ...have.map(([acct, a]) => ({
-        name: acct.startsWith(RECV) ? acct.slice(RECV.length) : acct,
-        value: String(Math.abs(Number(a)))
-      }))
-    ];
-  }
 
-  // your part of a transaction: its amount less other people's shares
-  function mineOf(t: WriterTxn) {
-    return _.round(
-      Math.abs(Number(t.amount)) -
-        _.sumBy(Object.values(t.shares || {}), (a) => Math.abs(Number(a))),
-      2
-    );
-  }
-
-  function shareLabel(name: string) {
-    return name === "me" ? "You" : name;
-  }
-
-  async function openById(id: string) {
-    const res = await ajax("/api/writer/txns?id=:id", {}, { id });
+  async function openEditor(id: number, options: { learn?: boolean; split?: boolean } = {}) {
+    if (editing?.txn.id === id) return (editing = null);
+    const res = await ajax("/api/writer/txns?id=:id", {}, { id: String(id) });
     if (failed(res)) return notify(res.error, false);
-    found = res;
-    searched = true;
     if (!res[0]) return notify(`No transaction ${id}`, false);
-    openSplit(res[0]);
+    editing = { txn: res[0], learn: options.learn ?? false, split: options.split };
+    if (!document.querySelector(`[data-txn="${id}"]`)) {
+      found = res; // not on screen: show it alone in Find
+      searched = true;
+      tab = "find";
+    }
     await tick();
-    document.querySelector(".split-editor")?.scrollIntoView({ block: "center" });
+    document.querySelector(".txn-editor")?.scrollIntoView({ block: "nearest" });
   }
 
-  async function saveSplit() {
-    const shares = Object.fromEntries(
-      splitShares.map((s) => [s.name, splitBy === "equal" ? "1" : s.value.trim() || "0"])
-    );
-    splitBusy = true;
-    const res: SplitResult | WriterError = await ajax(
-      "/api/writer/txns/:id/split",
-      { method: "POST", body: JSON.stringify({ by: splitBy, shares }) },
-      { id: String(splitting.id) }
-    );
-    splitBusy = false;
-    if (failed(res)) return notify(`Not split: ${res.error}`, false);
+  async function edited(e: CustomEvent<EditResult>) {
+    const r = e.detail;
+    const shares = Object.entries(r.shares).filter(([n]) => n !== "me");
     notify(
-      `${res.payee} ₹${res.amount}: ` +
-        Object.entries(res.shares)
-          .map(([n, a]) => `${shareLabel(n)} ₹${a}`)
-          .join(", ")
+      `${r.payee} ₹${r.amount} → ${shortName(r.account)}` +
+        shares.map(([n, a]) => `, ${shortName(n) || n} ₹${a}`).join("") +
+        (r.others ? `; ${r.others} more like it filed too` : "")
     );
-    const id = splitting.id;
-    splitting = null;
-    const hash = location.hash.match(/^#split=(\d+)$/);
-    await Promise.all([
-      hash ? openById(String(id)).then(() => (splitting = null)) : search(),
+    editing = null;
+    last = null;
+    const [fresh] = await Promise.all([
+      ajax("/api/writer/txns?id=:id", {}, { id: String(r.txn_id) }),
       load()
     ]);
+    // only this row changes: the list and the scroll position stay
+    if (!failed(fresh)) found = found.map((t) => (t.id === r.txn_id ? fresh[0] : t));
   }
+
+  const editingLabel = (t: WriterTxn) =>
+    `${t.payee} ₹${formatCurrency(Math.abs(Number(t.amount)), 2)}`;
 
   // Someone else paid the whole bill: the writer books only your share, as an expense you owe them.
   type Paid = { date: string; payee: string; amount: string; payer: string; account: string };
@@ -602,12 +572,14 @@
   $: paidTotal = paid ? Math.round((Number(paid.amount) || 0) * 100) : 0;
   $: expenseAccounts = accounts.filter((a) => a.startsWith("Expenses:"));
 
-  function togglePaid() {
+  async function togglePaid() {
     paid = paid
       ? null
       : { date: dayjs().format("YYYY-MM-DD"), payee: "", amount: "", payer: "", account: "" };
     paidBy = "equal";
     paidShares = [{ name: "me", value: "1" }];
+    await tick();
+    document.querySelector(".paid-box")?.scrollIntoView({ block: "nearest" });
   }
 
   function setPayer(name: string) {
@@ -646,8 +618,9 @@
     const res = await ajax("/api/writer/txns/:id/void", { method: "POST" }, { id: String(id) });
     if (failed(res)) return notify(`Not removed: ${res.error}`, false);
     notify(`Removed ${label}`);
-    if (splitting?.id === id) splitting = null;
-    await Promise.all([load(), searched ? search() : null]);
+    if (editing?.txn.id === id) editing = null;
+    found = found.filter((t) => t.id !== id);
+    await load();
   }
 
   $: pickedTxns = found.filter((t) => pick[t.id]).length;
@@ -656,9 +629,13 @@
   // a notification's link, also when the page (or the installed app) is already open
   async function fromHash() {
     const m = location.hash.match(/^#split=(\d+)$/);
-    if (!m) return;
-    if (tab !== "find") await show("find");
-    await openById(m[1]);
+    if (m && editing?.txn.id !== Number(m[1])) return openEditor(Number(m[1]), { split: true });
+    if (!m && tab === "find" && !searched) await search();
+  }
+
+  async function showFind() {
+    await show("find");
+    if (!searched) await search(); // the latest transactions, before anything is typed
   }
 
   onMount(() => {
@@ -683,9 +660,10 @@
             >
           </li>
           <li class:is-active={tab === "find"}>
-            <a href="#recategorize" on:click|preventDefault={() => show("find")}
-              >Find &amp; re-categorize</a
-            >
+            <a href="#recategorize" on:click|preventDefault={showFind}>Find &amp; edit</a>
+          </li>
+          <li class:is-active={paid}>
+            <a href="#paid" on:click|preventDefault={togglePaid}>Someone else paid</a>
           </li>
           <li>
             <!-- every unconfirmed entry in Bulk Edit: tick some, then re-categorize, split, rename or delete -->
@@ -721,13 +699,82 @@
       </div>
     {/if}
 
+    {#if paid && !error}
+      <div class="box py-3 px-3 mb-4 split-editor paid-box">
+        <div class="field is-grouped is-grouped-multiline paid-bar">
+          <p class="control is-expanded">
+            <input
+              class="input is-small"
+              placeholder="What (e.g. Dinner at Highspirits)"
+              bind:value={paid.payee}
+            />
+          </p>
+          <p class="control">
+            <input
+              class="input is-small paid-amount"
+              inputmode="decimal"
+              placeholder="Whole bill ₹"
+              bind:value={paid.amount}
+            />
+          </p>
+          <p class="control">
+            <input class="input is-small" type="date" title="Date" bind:value={paid.date} />
+          </p>
+          <p class="control account-filter">
+            <CategorySelect
+              options={expenseAccounts}
+              placeholder="Your category"
+              bind:value={paid.account}
+            />
+          </p>
+        </div>
+        <div class="paid-payer mb-3">
+          <span>Paid by</span>
+          {#each people as p}
+            <button
+              class="button is-small is-rounded"
+              class:is-link={paid.payer === p}
+              on:click={() => setPayer(p)}>{p}</button
+            >
+          {/each}
+          <input
+            class="input is-small new-payer"
+            placeholder="Someone new"
+            autocapitalize="words"
+            value={people.includes(paid.payer) ? "" : paid.payer}
+            on:change={(e) => setPayer(e.currentTarget.value)}
+          />
+        </div>
+        <SplitShares
+          bind:this={paidEditor}
+          total={paidTotal}
+          {people}
+          bind:by={paidBy}
+          bind:shares={paidShares}
+          let:ok
+        >
+          <strong slot="head">Shared {formatCurrency(paidTotal / 100, 2)}</strong>
+          <button class="button is-small" on:click={togglePaid}>Cancel</button>
+          <button
+            class="button is-small is-link"
+            class:is-loading={paidBusy}
+            disabled={!ok || paidBusy || !paid.payee.trim() || !paid.payer || !paid.account}
+            on:click={savePaid}>Save</button
+          >
+        </SplitShares>
+        <p class="help">
+          Only your share is recorded: an expense in your category that you owe {paid.payer ||
+            "them"} (their Assets:Receivables account goes negative). Paying them back settles it.
+        </p>
+      </div>
+    {/if}
+
     {#if !error && tab === "queue"}
       <div class="level">
         <div class="level-left">
           <div class="level-item">
             <p>
-              <strong>{openCount}</strong> transactions in <strong>{rows.length}</strong> groups need
-              a category
+              <strong>{openCount}</strong> to review, in <strong>{rows.length}</strong> groups
             </p>
           </div>
         </div>
@@ -774,46 +821,6 @@
         </div>
       </div>
 
-      {#if stats && stats.count}
-        <div class="box py-3 px-3 mb-3 stats" class:open={statsOpen}>
-          <div class="columns is-mobile is-multiline is-variable is-2 mb-0">
-            {#each [["Money out", stats.money_out], ["Money in", stats.money_in], ["Net", stats.net], ["Average", stats.average], ["Median", stats.median], ["Largest out", stats.largest_out], ["Largest in", stats.largest_in]] as [label, value], i}
-              <div
-                class="column is-one-quarter-tablet is-narrow-desktop {i < 3
-                  ? 'is-one-third-mobile'
-                  : 'is-half-mobile extra'}"
-              >
-                <p class="heading mb-0">{label}</p>
-                <p class="has-text-weight-semibold">{formatCurrency(Number(value), 2)}</p>
-              </div>
-            {/each}
-            <div class="column is-half-mobile is-one-quarter-tablet is-narrow-desktop extra">
-              <p class="heading mb-0">Dates</p>
-              <p class="has-text-weight-semibold">{stats.oldest} – {stats.newest}</p>
-            </div>
-          </div>
-          <button
-            class="button is-small is-text is-hidden-tablet px-0 more-stats"
-            on:click={() => (statsOpen = !statsOpen)}>{statsOpen ? "Fewer" : "More"} stats</button
-          >
-          <details class="extra">
-            <summary class="is-size-7">By account ({Object.keys(stats.by_account).length})</summary>
-            <table class="table is-narrow is-fullwidth is-size-7 mt-2">
-              <tbody>
-                {#each Object.entries(stats.by_account) as [account, a]}
-                  <tr>
-                    <td class="is-family-monospace">{account}</td>
-                    <td class="has-text-right">{a.count}</td>
-                    <td class="has-text-right">−{formatCurrency(Number(a.out), 2)}</td>
-                    <td class="has-text-right">+{formatCurrency(Number(a.in), 2)}</td>
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
-          </details>
-        </div>
-      {/if}
-
       {#if picked.length}
         <div class="box py-2 px-3 mb-3">
           <div class="field is-grouped is-grouped-multiline is-align-items-center bulk-bar">
@@ -838,6 +845,13 @@
               <button class="button is-small" on:click={() => (selected = {})}>Clear</button>
             </p>
           </div>
+        </div>
+      {/if}
+
+      {#if last}
+        <div class="notification is-success is-light py-2 px-3 mb-3 is-size-7">
+          Saved: <b>{last.label}</b>
+          <button class="button is-small ml-2" on:click={changeLast}>Change</button>
         </div>
       {/if}
 
@@ -869,16 +883,18 @@
           </tr>
         </thead>
         <tbody>
-          {#each shown as row (row.reason + keyOf(row))}
-            <tr>
+          {#each shown as row (rowId(row))}
+            {@const only = row.count === 1 ? itemsOf(row)[0] : null}
+            <tr data-txn={only?.txn_id}>
               <td class="is-vcentered">
                 <!-- flex on the td itself would stop it being a table cell (its border ends above the row's) -->
                 <div class="is-flex is-align-items-center">
                   {#if row.reason === "uncategorized"}
                     <input type="checkbox" bind:checked={selected[keyOf(row)]} />
                   {/if}
-                  {#if !row.single || row.reason !== "uncategorized"}
+                  {#if !only || row.reason !== "uncategorized"}
                     <button
+                      title={row.open ? "Hide" : "Show"}
                       class="button is-small is-ghost"
                       on:click={() => (row.open = !row.open)}
                     >
@@ -892,12 +908,12 @@
               <td class="grow">
                 <strong>{row.payee_raw || "—"}</strong>
                 {#if row.reason !== "uncategorized"}<span class="tag is-warning is-light ml-1"
-                    >{row.reason}</span
+                    >{REASONS[row.reason] || row.reason}</span
                   >{/if}
                 <br /><span class="is-size-7 has-text-grey"
-                  >{#if row.single}{row.date} ·
-                  {/if}{row.accounts.join(", ")}{#if row.single}<br />{itemsOf(row)[0]?.raw ||
-                      ""}{/if}</span
+                  >{#if only?.date}{only.date} ·
+                  {/if}{row.accounts.join(", ")}{#if only && row.reason === "uncategorized"}<br
+                    />{only.raw || ""}{/if}</span
                 >
               </td>
               <td class="has-text-right"
@@ -917,6 +933,18 @@
                   /></td
                 >
                 <td class="full pick">
+                  {#if row.suggestions?.length}
+                    <div class="chips">
+                      {#each row.suggestions.slice(0, 3) as s}
+                        <button
+                          class="button is-small is-rounded"
+                          title="Save as {s}"
+                          disabled={saving[keyOf(row)]}
+                          on:click={() => saveGroup(row, s)}>{shortName(s)}</button
+                        >
+                      {/each}
+                    </div>
+                  {/if}
                   <CategorySelect
                     options={categories}
                     suggestions={row.suggestions || []}
@@ -937,30 +965,36 @@
                     on:click={() => saveGroup(row)}
                     >Save {row.count > 1 ? `all ${row.count}` : ""}</button
                   >
-                  {#if row.count === 1 && itemsOf(row)[0]?.txn_id}
-                    <a class="button is-small" href="#split={itemsOf(row)[0].txn_id}">Split</a>
-                    {#if itemsOf(row)[0].status === "pending"}
-                      <button
-                        class="button is-small is-danger is-light"
-                        on:click={() =>
-                          voidTxn(
-                            itemsOf(row)[0].txn_id,
-                            `${row.name} ₹${formatCurrency(
-                              Math.abs(Number(itemsOf(row)[0].amount)),
-                              2
-                            )}`
-                          )}>Void</button
-                      >
-                    {/if}
+                  {#if only?.txn_id}
+                    <button class="button is-small" on:click={() => openEditor(only.txn_id)}
+                      >Edit</button
+                    >
                   {/if}
                 </td>
               {:else}
-                <td colspan="4" class="is-size-7 full">Expand to retry or dismiss</td>
+                <td colspan="4" class="is-size-7 full" />
               {/if}
             </tr>
-            {#if row.open}
+            {#if editing && only && editing.txn.id === only.txn_id}
+              <tr class="edit-row">
+                <td colspan="8" class="full">
+                  <TxnEditor
+                    txn={editing.txn}
+                    split={editing.split}
+                    learn={editing.learn}
+                    {categories}
+                    {people}
+                    {confirmNew}
+                    on:saved={edited}
+                    on:close={() => (editing = null)}
+                    on:remove={() => voidTxn(editing.txn.id, editingLabel(editing.txn))}
+                  />
+                </td>
+              </tr>
+            {/if}
+            {#if row.open && !(only && row.reason === "uncategorized")}
               {#each itemsOf(row) as item (item.id)}
-                <tr class="has-background-white-ter is-size-7">
+                <tr class="has-background-white-ter is-size-7" data-txn={only ? null : item.txn_id}>
                   <td class="is-hidden-mobile" />
                   <td colspan="2" class="grow"
                     >{item.date || ""} · {item.account || ""}<br /><span class="has-text-grey"
@@ -1109,109 +1143,72 @@
                       >
                     </td>
                   {:else}
-                    <td colspan="2" class="full">
-                      <CategorySelect
-                        options={categories}
-                        suggestions={item.suggestions || []}
-                        placeholder="Own category (empty: group's)"
-                        bind:value={itemCategory[item.id]}
-                      />
-                    </td>
-                    <td class="is-hidden-mobile" />
+                    <td colspan="3" class="is-hidden-mobile" />
                     <td
-                      ><button
-                        class="button is-small"
-                        on:click={() => saveItem(item, itemCategory[item.id], row)}>Save one</button
+                      ><button class="button is-small" on:click={() => openEditor(item.txn_id)}
+                        >Edit</button
                       ></td
                     >
                   {/if}
                 </tr>
+                {#if editing && !only && editing.txn.id === item.txn_id}
+                  <tr class="edit-row">
+                    <td colspan="8" class="full">
+                      <TxnEditor
+                        txn={editing.txn}
+                        split={editing.split}
+                        learn={editing.learn}
+                        {categories}
+                        {people}
+                        {confirmNew}
+                        on:saved={edited}
+                        on:close={() => (editing = null)}
+                        on:remove={() => voidTxn(editing.txn.id, editingLabel(editing.txn))}
+                      />
+                    </td>
+                  </tr>
+                {/if}
               {/each}
             {/if}
           {/each}
         </tbody>
       </table>
+      {#if stats && stats.count}
+        <details class="mt-4 stats">
+          <summary class="is-size-7 has-text-grey">Totals for what's waiting</summary>
+          <div class="columns is-mobile is-multiline is-variable is-2 mt-1 mb-0">
+            {#each [["Money out", stats.money_out], ["Money in", stats.money_in], ["Net", stats.net], ["Average", stats.average], ["Median", stats.median], ["Largest out", stats.largest_out], ["Largest in", stats.largest_in]] as [label, value]}
+              <div class="column is-half-mobile is-one-quarter-tablet is-narrow-desktop">
+                <p class="heading mb-0">{label}</p>
+                <p class="has-text-weight-semibold">{formatCurrency(Number(value), 2)}</p>
+              </div>
+            {/each}
+            <div class="column is-half-mobile is-one-quarter-tablet is-narrow-desktop">
+              <p class="heading mb-0">Dates</p>
+              <p class="has-text-weight-semibold">{stats.oldest} – {stats.newest}</p>
+            </div>
+          </div>
+          <table class="table is-narrow is-fullwidth is-size-7 mt-2">
+            <tbody>
+              {#each Object.entries(stats.by_account) as [account, a]}
+                <tr>
+                  <td class="is-family-monospace">{account}</td>
+                  <td class="has-text-right">{a.count}</td>
+                  <td class="has-text-right">−{formatCurrency(Number(a.out), 2)}</td>
+                  <td class="has-text-right">+{formatCurrency(Number(a.in), 2)}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </details>
+      {/if}
     {/if}
 
     {#if !error && tab === "find"}
       <p class="is-size-7 has-text-grey mb-3">
-        Change the category of any transaction, including ones already categorized. Search by payee,
-        then tick rows and give one category, or type a category on individual rows.
+        Press <b>Edit</b> to change one transaction: category, name, amount, date or split. Tick several
+        to give them one category.
       </p>
-      <div class="mb-3">
-        <button class="button is-small" class:is-link={paid} on:click={togglePaid}
-          >Someone else paid…</button
-        >
-      </div>
-      {#if paid}
-        <div class="box py-3 px-3 mb-4 split-editor">
-          <div class="field is-grouped is-grouped-multiline paid-bar">
-            <p class="control is-expanded">
-              <input
-                class="input is-small"
-                placeholder="What (e.g. Dinner at Highspirits)"
-                bind:value={paid.payee}
-              />
-            </p>
-            <p class="control">
-              <input
-                class="input is-small paid-amount"
-                inputmode="decimal"
-                placeholder="Whole bill ₹"
-                bind:value={paid.amount}
-              />
-            </p>
-            <p class="control">
-              <input class="input is-small" type="date" title="Date" bind:value={paid.date} />
-            </p>
-            <p class="control account-filter">
-              <CategorySelect
-                options={expenseAccounts}
-                placeholder="Your category"
-                bind:value={paid.account}
-              />
-            </p>
-          </div>
-          <div class="paid-payer mb-3">
-            <span>Paid by</span>
-            {#each people as p}
-              <button
-                class="button is-small is-rounded"
-                class:is-link={paid.payer === p}
-                on:click={() => setPayer(p)}>{p}</button
-              >
-            {/each}
-            <input
-              class="input is-small new-payer"
-              placeholder="Someone new"
-              autocapitalize="words"
-              value={people.includes(paid.payer) ? "" : paid.payer}
-              on:change={(e) => setPayer(e.currentTarget.value)}
-            />
-          </div>
-          <SplitShares
-            bind:this={paidEditor}
-            total={paidTotal}
-            {people}
-            bind:by={paidBy}
-            bind:shares={paidShares}
-            let:ok
-          >
-            <strong slot="head">Shared {formatCurrency(paidTotal / 100, 2)}</strong>
-            <button class="button is-small" on:click={togglePaid}>Cancel</button>
-            <button
-              class="button is-small is-link"
-              class:is-loading={paidBusy}
-              disabled={!ok || paidBusy || !paid.payee.trim() || !paid.payer || !paid.account}
-              on:click={savePaid}>Save</button
-            >
-          </SplitShares>
-          <p class="help">
-            Only your share is recorded: an expense in your category that you owe {paid.payer ||
-              "them"} (their Assets:Receivables account goes negative). Paying them back settles it.
-          </p>
-        </div>
-      {/if}
       <div class="field is-grouped is-grouped-multiline find-bar">
         <p class="control is-expanded">
           <input
@@ -1244,39 +1241,47 @@
         {#if found.length === 0}
           <div class="notification is-light">No transactions match.</div>
         {:else}
-          <div class="box py-2 px-3 mb-3">
-            <div class="field is-grouped is-grouped-multiline is-align-items-center bulk-bar">
-              <p class="control">
-                <strong>{pickedTxns}</strong> of {found.length} ticked, total
-                {formatCurrency(
-                  _.sumBy(
-                    found.filter((t) => pick[t.id]),
-                    (t) => Number(t.amount)
-                  ),
-                  2
-                )}
-              </p>
-              <p class="control is-expanded">
-                <CategorySelect
-                  options={categories}
-                  placeholder="New category for ticked rows"
-                  bind:value={findCategory}
-                />
-              </p>
-              <p class="control">
-                <input
-                  class="input is-small"
-                  placeholder="Rename payee (optional)"
-                  bind:value={findPayee}
-                />
-              </p>
-              <p class="control">
-                <button class="button is-small is-link" on:click={recategorize}
-                  >Re-categorize</button
+          {#if pickedTxns}
+            <div class="box py-2 px-3 mb-3">
+              <div class="field is-grouped is-grouped-multiline is-align-items-center bulk-bar">
+                <p class="control">
+                  <strong>{pickedTxns}</strong> of {found.length} ticked, total
+                  {formatCurrency(
+                    _.sumBy(
+                      found.filter((t) => pick[t.id]),
+                      (t) => Number(t.amount)
+                    ),
+                    2
+                  )}
+                </p>
+                <p class="control is-expanded">
+                  <CategorySelect
+                    options={categories}
+                    placeholder="New category for ticked rows"
+                    bind:value={findCategory}
+                  />
+                </p>
+                <p class="control">
+                  <input
+                    class="input is-small"
+                    placeholder="Rename payee (optional)"
+                    bind:value={findPayee}
+                  />
+                </p>
+                <label
+                  class="control checkbox is-size-7"
+                  title="Use this category for these payees from now on"
                 >
-              </p>
+                  <input type="checkbox" bind:checked={findLearn} /> Learn
+                </label>
+                <p class="control">
+                  <button class="button is-small is-link" on:click={recategorize}
+                    >Re-categorize</button
+                  >
+                </p>
+              </div>
             </div>
-          </div>
+          {/if}
           <table class="table is-fullwidth is-narrow is-hoverable is-size-7 stack">
             <thead>
               <tr>
@@ -1295,13 +1300,12 @@
                 <th>Account</th>
                 <th class="has-text-right">Amount</th>
                 <th>Category</th>
-                <th>New category (this row)</th>
                 <th></th>
               </tr>
             </thead>
             <tbody>
               {#each found as t (t.id)}
-                <tr>
+                <tr data-txn={t.id}>
                   <td><input type="checkbox" bind:checked={pick[t.id]} /></td>
                   <td>{t.date}</td>
                   <td class="grow" title={t.raw || ""}>{t.payee}</td>
@@ -1322,63 +1326,28 @@
                           .join(", ")}</span
                       >{/if}</td
                   >
-                  <td class="fill">
-                    <CategorySelect
-                      options={categories}
-                      placeholder={pick[t.id] && findCategory ? findCategory : "New category"}
-                      near={t.category}
-                      bind:value={newCategory[t.id]}
-                    />
-                  </td>
                   <td>
                     <button
                       class="button is-small"
-                      class:is-link={splitting?.id === t.id}
-                      on:click={() => openSplit(t)}>Split</button
+                      class:is-link={editing?.txn.id === t.id}
+                      on:click={() => openEditor(t.id)}>Edit</button
                     >
-                    {#if t.status === "pending"}
-                      <button
-                        class="button is-small is-danger is-light"
-                        on:click={() =>
-                          voidTxn(
-                            t.id,
-                            `${t.payee} ₹${formatCurrency(Math.abs(Number(t.amount)), 2)}`
-                          )}>Void</button
-                      >
-                    {/if}
                   </td>
                 </tr>
-                {#if splitting?.id === t.id}
-                  <tr class="split-row">
-                    <td colspan="8" class="full">
-                      <div class="box py-3 px-3 mb-2 split-editor">
-                        <SplitShares
-                          total={splitTotal}
-                          {people}
-                          bind:by={splitBy}
-                          bind:shares={splitShares}
-                          let:ok
-                        >
-                          <svelte:fragment slot="head">
-                            <strong>Split {formatCurrency(splitTotal / 100, 2)}</strong>
-                            <span class="has-text-grey">{t.payee}</span>
-                          </svelte:fragment>
-                          <button class="button is-small" on:click={() => (splitting = null)}
-                            >Cancel</button
-                          >
-                          <button
-                            class="button is-small is-link"
-                            class:is-loading={splitBusy}
-                            disabled={!ok || splitBusy}
-                            on:click={saveSplit}>Save split</button
-                          >
-                        </SplitShares>
-                        <p class="help">
-                          Your share stays in the category; each person's goes to their account
-                          under Assets:Receivables (positive: they owe you). Only "You" undoes a
-                          split.
-                        </p>
-                      </div>
+                {#if editing?.txn.id === t.id}
+                  <tr class="edit-row">
+                    <td colspan="7" class="full">
+                      <TxnEditor
+                        txn={editing.txn}
+                        split={editing.split}
+                        learn={editing.learn}
+                        {categories}
+                        {people}
+                        {confirmNew}
+                        on:saved={edited}
+                        on:close={() => (editing = null)}
+                        on:remove={() => voidTxn(editing.txn.id, editingLabel(editing.txn))}
+                      />
                     </td>
                   </tr>
                 {/if}
@@ -1401,6 +1370,12 @@
   }
   .split-editor {
     max-width: 44rem;
+  }
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin-bottom: 0.35rem;
   }
   .paid-payer {
     display: flex;
@@ -1443,10 +1418,6 @@
     }
     .stack td.full {
       flex: 1 1 100%;
-    }
-    .stack td.fill {
-      flex: 1 1 0;
-      min-width: 0;
     }
     /* controls in rows, left-aligned, instead of one centred line each */
     .review-controls {
@@ -1494,9 +1465,6 @@
     .account-filter,
     .pick {
       min-width: 0;
-    }
-    .stats:not(.open) .extra {
-      display: none;
     }
   }
   .manual {

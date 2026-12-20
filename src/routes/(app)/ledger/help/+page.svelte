@@ -45,11 +45,13 @@
       </p>
       <ul>
         <li>
-          Pick a category and press <b>Save</b>. Keep <b>Learn</b> ticked so it's automatic next time.
+          Tap one of the suggested categories and it's saved, or pick another and press <b>Save</b>.
+          Keep <b>Learn</b> ticked so it's automatic next time. Wrong tap? Press <b>Change</b>.
         </li>
-        <li><b>Split</b> shares a payment with people (they owe you their part).</li>
         <li>
-          <b>Void</b> removes a pending entry that didn't really happen (a cancelled ride, a test).
+          <b>Edit</b> changes anything about one payment: category, name, amount, date, and who
+          shares it (they owe you their part). One <b>Save</b> for all of it. <b>Remove</b> is for one
+          that didn't really happen (a cancelled ride, a test).
         </li>
         <li>
           A card the system doesn't know yet: pick which account it is and press <b
@@ -60,7 +62,7 @@
           A message it couldn't read: press <b>Enter it</b>, check the amount and date, pick the
           account and shop.
         </li>
-        <li><b>Find &amp; re-categorize</b> finds any old entry to change its category.</li>
+        <li><b>Find &amp; edit</b> finds any old entry to change it.</li>
         <li>
           <b>All pending in Bulk Edit</b> shows every unconfirmed entry: tick several and change them
           together.
@@ -69,9 +71,8 @@
 
       <h2 class="title is-5">Someone else paid</h2>
       <p>
-        On the Review page, <b>Find &amp; re-categorize → Someone else paid…</b>: enter the bill and
-        who paid. Only your share is recorded, as money you owe them. Paying them back later clears
-        it.
+        On the Review page, <b>Someone else paid</b>: enter the bill and who paid. Only your share
+        is recorded, as money you owe them. Paying them back later clears it.
       </p>
 
       <h2 class="title is-5">Every month</h2>
