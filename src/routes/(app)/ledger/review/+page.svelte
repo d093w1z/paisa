@@ -10,6 +10,7 @@
     type ReviewStats,
     type ReviewResult,
     type EditResult,
+    type UploadResult,
     type WriterError,
     type WriterTxn
   } from "$lib/utils";
@@ -345,47 +346,33 @@
     await load();
   }
 
-  // The monthly payslip PDF: PF, professional tax and TDS go onto that month's salary credit.
-  let payslipInput: HTMLInputElement;
-  async function uploadPayslip(e: Event) {
-    const input = e.target as HTMLInputElement;
-    const file = input.files?.[0];
-    input.value = "";
-    if (!file) return;
-    const body = new FormData();
-    body.append("file", file);
-    const res = await ajax("/api/writer/payslip", { method: "POST", body });
-    if (failed(res)) return notify(res.error, false);
-    notify(
-      res.status === "waiting"
-        ? "Payslip saved; it's booked when the salary credit arrives (Retry in the queue)"
-        : res.status === "applied"
-          ? `Payslip booked: gross ₹${res.gross}, net ₹${res.net}`
-          : "This payslip is already booked"
-    );
-    await load();
+  // A PDF downloaded by hand: a bank or card statement, or the monthly payslip. The writer finds out which.
+  let pdfInput: HTMLInputElement;
+  let uploading = false;
+  function imported(r: UploadResult) {
+    if (r.bank === "PAYSLIP")
+      return r.status === "waiting"
+        ? "Payslip saved; it's booked when the salary credit arrives"
+        : r.status === "applied"
+          ? `Payslip booked: gross ₹${r.gross}, net ₹${r.net}`
+          : "This payslip is already booked";
+    return r.status === "imported"
+      ? `${r.bank} statement imported: ${r.created ?? 0} new, ${r.matched ?? 0} confirmed, ` +
+          `${r.queued_for_review ?? 0} to review`
+      : `This ${r.bank} statement is already imported`;
   }
-
-  // A statement PDF downloaded by hand: the writer finds out whose it is.
-  let statementInput: HTMLInputElement;
-  async function uploadStatement(e: Event) {
+  async function uploadPdf(e: Event) {
     const input = e.target as HTMLInputElement;
     const file = input.files?.[0];
     input.value = "";
     if (!file) return;
     const body = new FormData();
     body.append("file", file);
+    uploading = true;
     const res = await ajax("/api/writer/statement", { method: "POST", body });
-    if (failed(res)) {
-      notify(`Not imported: ${res.error}`, false);
-    } else if (res.status === "imported") {
-      notify(
-        `${res.bank} statement imported: ${res.created ?? 0} new, ${res.matched ?? 0} confirmed, ` +
-          `${res.queued_for_review ?? 0} to review`
-      );
-    } else {
-      notify(`This ${res.bank} statement is already imported`);
-    }
+    uploading = false;
+    if (failed(res)) notify(`Not imported: ${res.error}`, false);
+    else notify(imported(res));
     await load(); // one that doesn't fit the ledger now waits in the queue
   }
 
@@ -427,12 +414,7 @@
     const res = await post("/api/writer/review/:id", { password }, item.id);
     if (failed(res)) return notify(res.error, false);
     delete statementPassword[item.id];
-    const r = res.retried;
-    notify(
-      r?.status === "imported"
-        ? `${r.bank ?? "Statement"} imported: ${r.created ?? 0} new, ${r.matched ?? 0} confirmed`
-        : "Password saved; this statement was already imported"
-    );
+    notify(`Password saved. ${imported(res.retried as UploadResult)}`);
     await load();
   }
 
@@ -636,23 +618,14 @@
               type="file"
               accept="application/pdf,.pdf"
               hidden
-              bind:this={payslipInput}
-              on:change={uploadPayslip}
+              bind:this={pdfInput}
+              on:change={uploadPdf}
             />
-            <a href="#payslip" on:click|preventDefault={() => payslipInput.click()}
-              >Upload payslip</a
-            >
-          </li>
-          <li>
-            <input
-              type="file"
-              accept="application/pdf,.pdf"
-              hidden
-              bind:this={statementInput}
-              on:change={uploadStatement}
-            />
-            <a href="#statement" on:click|preventDefault={() => statementInput.click()}
-              >Upload statement</a
+            <a
+              href="#upload"
+              title="A bank or card statement, or a payslip"
+              on:click|preventDefault={() => !uploading && pdfInput.click()}
+              >{uploading ? "Reading the PDF…" : "Upload PDF"}</a
             >
           </li>
         </ul>

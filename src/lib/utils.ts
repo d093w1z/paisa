@@ -655,6 +655,24 @@ export interface WriterTxn {
   suggestions?: string[]; // only when asked for by id
 }
 
+// a statement, or (bank PAYSLIP) a payslip
+export interface UploadResult {
+  status:
+    | "imported"
+    | "already_imported"
+    | "duplicate"
+    | "no_charges"
+    | "applied"
+    | "already_applied"
+    | "waiting";
+  bank: string;
+  created?: number;
+  matched?: number;
+  queued_for_review?: number;
+  gross?: string;
+  net?: string;
+}
+
 export interface CashResult {
   txn_id: number;
   payee: string;
@@ -1069,28 +1087,7 @@ export function ajax(
 export function ajax(
   route: "/api/writer/statement",
   options?: RequestOptions
-): Promise<
-  | {
-      status: "imported" | "already_imported" | "duplicate" | "no_charges";
-      bank: string;
-      created?: number;
-      matched?: number;
-      queued_for_review?: number;
-    }
-  | WriterError
->;
-export function ajax(
-  route: "/api/writer/payslip",
-  options?: RequestOptions
-): Promise<
-  | {
-      status: "applied" | "already_applied" | "waiting";
-      gross?: string;
-      net?: string;
-      reason?: string;
-    }
-  | WriterError
->;
+): Promise<UploadResult | WriterError>;
 
 export async function ajax(
   route: string,
