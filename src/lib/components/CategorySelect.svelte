@@ -20,6 +20,7 @@
     "Assets:Transfers",
     "Assets:Investments",
     "Assets:Receivables",
+    "Assets:Cash",
     "Liabilities:EMI"
   ];
   export let roots = ROOTS; // where a new name may go (an account picker: ["Assets", "Liabilities"])

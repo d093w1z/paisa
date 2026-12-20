@@ -17,9 +17,8 @@
   import _ from "lodash";
   import { onMount, tick } from "svelte";
   import CategorySelect from "$lib/components/CategorySelect.svelte";
-  import SplitShares, { type Share, type SplitBy } from "$lib/components/SplitShares.svelte";
+  import AddPayment from "$lib/components/AddPayment.svelte";
   import TxnEditor, { RECV, mineOf, shortName } from "$lib/components/TxnEditor.svelte";
-  import dayjs from "dayjs";
 
   const CATEGORY_ROOTS = [
     "Expenses:",
@@ -27,6 +26,7 @@
     "Assets:Transfers:",
     "Assets:Investments:",
     "Assets:Receivables:",
+    "Assets:Cash",
     "Liabilities:EMI:"
   ];
 
@@ -562,53 +562,12 @@
   const editingLabel = (t: WriterTxn) =>
     `${t.payee} ₹${formatCurrency(Math.abs(Number(t.amount)), 2)}`;
 
-  // Someone else paid the whole bill: the writer books only your share, as an expense you owe them.
-  type Paid = { date: string; payee: string; amount: string; payer: string; account: string };
-  let paid: Paid | null = null;
-  let paidBy: SplitBy = "equal";
-  let paidShares: Share[] = [];
-  let paidBusy = false;
-  let paidEditor: SplitShares;
-  $: paidTotal = paid ? Math.round((Number(paid.amount) || 0) * 100) : 0;
-  $: expenseAccounts = accounts.filter((a) => a.startsWith("Expenses:"));
-
-  async function togglePaid() {
-    paid = paid
-      ? null
-      : { date: dayjs().format("YYYY-MM-DD"), payee: "", amount: "", payer: "", account: "" };
-    paidBy = "equal";
-    paidShares = [{ name: "me", value: "1" }];
-    await tick();
-    document.querySelector(".paid-box")?.scrollIntoView({ block: "nearest" });
-  }
-
-  function setPayer(name: string) {
-    paid.payer = name.trim();
-    if (paid.payer) paidEditor.addPerson(paid.payer); // they usually had a share too; remove it if not
-  }
-
-  async function savePaid() {
-    const shares = Object.fromEntries(
-      paidShares.map((s) => [s.name, paidBy === "equal" ? "1" : s.value.trim() || "0"])
-    );
-    paidBusy = true;
-    const res = await ajax("/api/writer/txns/paid-by", {
-      method: "POST",
-      body: JSON.stringify({
-        date: paid.date,
-        payee: paid.payee.trim(),
-        amount: paid.amount.trim(),
-        payer: paid.payer,
-        account: paid.account,
-        by: paidBy,
-        shares
-      })
-    });
-    paidBusy = false;
-    if (failed(res)) return notify(`Not saved: ${res.error}`, false);
-    notify(`${res.payee}: your share ₹${res.mine}, owed to ${res.payer}`);
-    paid = null;
-    await load();
+  // A payment no bank reports: cash, or a bill someone else paid. ledger/review#add opens the form.
+  let adding = false;
+  async function added(e: CustomEvent<string>) {
+    notify(e.detail);
+    adding = false;
+    await Promise.all([load(), searched ? search() : null]); // search: it belongs in the list
   }
 
   // Drop a pending alert entry (a cancelled ride, a failed payment, a test SMS). Statement
@@ -628,6 +587,7 @@
 
   // a notification's link, also when the page (or the installed app) is already open
   async function fromHash() {
+    if (location.hash === "#add") adding = true;
     const m = location.hash.match(/^#split=(\d+)$/);
     if (m && editing?.txn.id !== Number(m[1])) return openEditor(Number(m[1]), { split: true });
     if (!m && tab === "find" && !searched) await search();
@@ -662,8 +622,8 @@
           <li class:is-active={tab === "find"}>
             <a href="#recategorize" on:click|preventDefault={showFind}>Find &amp; edit</a>
           </li>
-          <li class:is-active={paid}>
-            <a href="#paid" on:click|preventDefault={togglePaid}>Someone else paid</a>
+          <li class:is-active={adding}>
+            <a href="#add" on:click|preventDefault={() => (adding = !adding)}>Add a payment</a>
           </li>
           <li>
             <!-- every unconfirmed entry in Bulk Edit: tick some, then re-categorize, split, rename or delete -->
@@ -699,74 +659,14 @@
       </div>
     {/if}
 
-    {#if paid && !error}
-      <div class="box py-3 px-3 mb-4 split-editor paid-box">
-        <div class="field is-grouped is-grouped-multiline paid-bar">
-          <p class="control is-expanded">
-            <input
-              class="input is-small"
-              placeholder="What (e.g. Dinner at Highspirits)"
-              bind:value={paid.payee}
-            />
-          </p>
-          <p class="control">
-            <input
-              class="input is-small paid-amount"
-              inputmode="decimal"
-              placeholder="Whole bill ₹"
-              bind:value={paid.amount}
-            />
-          </p>
-          <p class="control">
-            <input class="input is-small" type="date" title="Date" bind:value={paid.date} />
-          </p>
-          <p class="control account-filter">
-            <CategorySelect
-              options={expenseAccounts}
-              placeholder="Your category"
-              bind:value={paid.account}
-            />
-          </p>
-        </div>
-        <div class="paid-payer mb-3">
-          <span>Paid by</span>
-          {#each people as p}
-            <button
-              class="button is-small is-rounded"
-              class:is-link={paid.payer === p}
-              on:click={() => setPayer(p)}>{p}</button
-            >
-          {/each}
-          <input
-            class="input is-small new-payer"
-            placeholder="Someone new"
-            autocapitalize="words"
-            value={people.includes(paid.payer) ? "" : paid.payer}
-            on:change={(e) => setPayer(e.currentTarget.value)}
-          />
-        </div>
-        <SplitShares
-          bind:this={paidEditor}
-          total={paidTotal}
-          {people}
-          bind:by={paidBy}
-          bind:shares={paidShares}
-          let:ok
-        >
-          <strong slot="head">Shared {formatCurrency(paidTotal / 100, 2)}</strong>
-          <button class="button is-small" on:click={togglePaid}>Cancel</button>
-          <button
-            class="button is-small is-link"
-            class:is-loading={paidBusy}
-            disabled={!ok || paidBusy || !paid.payee.trim() || !paid.payer || !paid.account}
-            on:click={savePaid}>Save</button
-          >
-        </SplitShares>
-        <p class="help">
-          Only your share is recorded: an expense in your category that you owe {paid.payer ||
-            "them"} (their Assets:Receivables account goes negative). Paying them back settles it.
-        </p>
-      </div>
+    {#if adding && !error}
+      <AddPayment
+        {categories}
+        {people}
+        {confirmNew}
+        on:saved={added}
+        on:close={() => (adding = false)}
+      />
     {/if}
 
     {#if !error && tab === "queue"}
@@ -1368,26 +1268,11 @@
     z-index: 5;
     background: var(--background);
   }
-  .split-editor {
-    max-width: 44rem;
-  }
   .chips {
     display: flex;
     flex-wrap: wrap;
     gap: 0.35rem;
     margin-bottom: 0.35rem;
-  }
-  .paid-payer {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem;
-  }
-  .paid-payer .new-payer {
-    width: 9rem;
-  }
-  .paid-amount {
-    width: 8rem;
   }
   .account-filter,
   .pick {
